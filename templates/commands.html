@@ -45,7 +45,7 @@ that changes config needs the write-capable command account (admins only).</p>
           <th>Name</th><th>Model</th><th>Group</th><th>Tags</th></tr></thead>
         <tbody>
         {% for n in nodes %}
-        <tr class="dev {{ 'picked' if n.name in preselect }}" data-group="{{ n.group or '' }}" data-model="{{ n.model or '' }}" data-tags=" {{ tags.get(n.name, [])|join(' ') }} ">
+        <tr class="dev {{ 'picked' if n.name in preselect }}" data-bu="{{ users[n.name].backup }}" data-pu="{{ users[n.name].push or '' }}" data-group="{{ n.group or '' }}" data-model="{{ n.model or '' }}" data-tags=" {{ tags.get(n.name, [])|join(' ') }} ">
           <td class="cb"><input type="checkbox" name="names" value="{{ n.name }}" {{ 'checked' if n.name in preselect }}></td>
           <td><b>{{ n.name }}</b>{% if n.ip and n.ip != n.name %} <span class="muted">{{ n.ip }}</span>{% endif %}</td>
           <td>{{ n.model }}</td>
@@ -62,8 +62,11 @@ that changes config needs the write-capable command account (admins only).</p>
 
   <div class="card">
     <h2>2. Commands</h2>
-    <textarea name="command" rows="10" class="mono" spellcheck="false" required
+    <textarea name="command" rows="10" class="mono" spellcheck="false" required oninput="acctSummary()"
               placeholder="/system resource print">{{ preset.command or '' }}</textarea>
+    <p class="flash error" id="changewarn" hidden>These commands look like they change config, but the
+      <b>backup account (read-only)</b> is selected. The device will refuse them; pick the command account under
+      3. Options.</p>
     <div class="row">
       <label class="check"><input type="radio" name="mode" value="script" {{ 'checked' if (preset.mode or 'script') == 'script' }}>
         Send as one script</label>
@@ -84,10 +87,10 @@ that changes config needs the write-capable command account (admins only).</p>
     <label class="check"><input type="checkbox" name="stop_on_error" value="1" checked> Stop at the first device that fails or shows an error</label>
     <label class="check"><input type="checkbox" name="backup_after" value="1"> Back up the devices afterwards</label>
     <h3>Account</h3>
-    <label class="check"><input type="radio" name="cred" value="backup" checked onchange="credChanged()">
+    <label class="check"><input type="radio" name="cred" value="backup" {{ 'checked' if want_cred != 'push' }} onchange="credChanged()">
       Backup account (read-only)</label>
     {% if can('admin') %}
-    <label class="check"><input type="radio" name="cred" value="push" onchange="credChanged()" {{ 'disabled' if not push_ready }}>
+    <label class="check"><input type="radio" name="cred" value="push" onchange="credChanged()" {{ 'disabled' if not push_ready }} {{ 'checked' if want_cred == 'push' }}>
       Command account (can change config){% if not push_ready %} <span class="muted">(not set up yet: Credentials page)</span>{% endif %}</label>
     <div id="confirmbox" class="warn-card card" style="display:none">
       <b>This can change device configs.</b> Type the number of selected devices to confirm:
@@ -96,8 +99,9 @@ that changes config needs the write-capable command account (admins only).</p>
     {% endif %}
   </div>
 
-  <div class="row">
+  <div class="row runrow">
     <button class="primary" name="action" value="run" onclick="return beforeRun()">Run</button>
+    <span class="acct-sum"></span>
   </div>
 
   {% if can('admin') %}
@@ -107,6 +111,7 @@ that changes config needs the write-capable command account (admins only).</p>
       <label>Preset name <input name="preset_name" value="{{ preset_name }}"></label>
       <label>Description <input name="description" value="{{ preset.description or '' }}"></label>
     </div>
+    <p class="muted help">The preset keeps the command, how it's sent and the account chosen under 3. Options.</p>
     <div class="row">
       <button name="action" value="save_preset" formnovalidate>Save preset</button>
       {% if preset_name %}<button name="action" value="delete_preset" class="danger" formnovalidate
@@ -146,6 +151,7 @@ function countSel() {
   pa.indeterminate = shownSel > 0 && shownSel < shownRows.length;
   document.getElementById('pickinfo').textContent = shownRows.length === all.length
     ? `${all.length} devices` : `Showing ${shownRows.length} of ${all.length} devices`;
+  if (typeof acctSummary === 'function') acctSummary();
 }
 document.getElementById('devlist').addEventListener('click', (e) => {
   const r = e.target.closest('tr.dev');
@@ -157,12 +163,38 @@ function credChanged() {
   const push = document.querySelector('input[name=cred][value=push]');
   const box = document.getElementById('confirmbox');
   if (box) box.style.display = push && push.checked ? '' : 'none';
+  acctSummary();
+}
+function usingPush() { const p = document.querySelector('input[name=cred][value=push]'); return !!(p && p.checked); }
+// RouterOS, EdgeOS/Vyatta, Cisco-style and similar commands that change config
+const CHANGE_RE = /(^|[\s\/;{])(add|set|remove|unset|move|enable|disable|reset|import|configure|commit|delete|no)(\s|$)/im;
+function acctText() {
+  const push = usingPush(), key = push ? 'pu' : 'bu';
+  const sel = Array.from(rows()).filter(r => box(r).checked);
+  const users = new Set(sel.map(r => r.dataset[key]).filter(Boolean));
+  const missing = sel.filter(r => !r.dataset[key]).length;
+  let s = push ? 'command account (can change config)' : 'backup account (read-only)';
+  if (users.size === 1) s += ' as ' + [...users][0];
+  else if (users.size > 1) s += ' as ' + users.size + ' different users (' + [...users].slice(0, 3).join(', ') + (users.size > 3 ? ', …' : '') + ')';
+  if (missing) s += '; ' + missing + ' device(s) have no username for it';
+  return s;
+}
+function acctSummary() {
+  const push = usingPush(), txt = 'Runs with the ' + acctText();
+  for (const el of document.querySelectorAll('.acct-sum')) {
+    el.textContent = txt; el.classList.toggle('bad', push);
+  }
+  const cmd = document.querySelector('textarea[name=command]').value;
+  document.getElementById('changewarn').hidden = push || !CHANGE_RE.test(cmd);
 }
 function beforeRun() {
   const n = selected();
   if (!n) { alert('Pick at least one device.'); return false; }
-  return confirm('Run on ' + n + ' device(s)?');
+  let msg = 'Run on ' + n + ' device(s) with the ' + acctText() + '?';
+  if (!usingPush() && CHANGE_RE.test(document.querySelector('textarea[name=command]').value))
+    msg += '\n\nThese commands look like config changes, which the read-only account can\'t make.';
+  return confirm(msg);
 }
-countSel();
+countSel(); credChanged();
 </script>
 {% endblock %}

@@ -327,6 +327,17 @@ assert "resources" in core.load_state()["presets"]
 assert "/system resource print" in get("/commands?preset=resources", cl=op)
 post("/commands", {"action": "save_preset", "preset_name": "evil", "command": "x"}, 403, cl=op, tok=OT)
 post("/commands", {"action": "delete_preset", "preset_name": "resources"}); assert "resources" not in core.load_state()["presets"]
+# presets keep the account; the page says which user each account logs in as on each device
+post("/commands", {"action": "save_preset", "preset_name": "dns", "command": "/ip dns set servers=1.1.1.1", "mode": "script", "cred": "push"})
+assert core.load_state()["presets"]["dns"]["cred"] == "push"
+h = get("/commands?preset=dns")
+assert re.search(r'name="cred" value="push"[^>]*checked', h) and not re.search(r'name="cred" value="backup"[^>]*checked', h), "preset restores the command account"
+assert 'data-bu="rosuser"' in h and 'data-pu="pushuser"' in h, "per-device users for the summary"
+assert 'id="changewarn"' in h and "acctSummary" in h
+h = get("/commands?preset=dns", cl=op)                         # operators can't use the command account
+assert 'value="push"' not in h and 'data-pu=""' in h and "pushuser" not in h and re.search(r'name="cred" value="backup"[^>]*checked', h)
+assert "only admins can use" in h
+post("/commands", {"action": "delete_preset", "preset_name": "dns"})
 h = get("/jobs", cl=vw); assert h.count("/jobs/2") >= 4 and "write" in h
 # grouped results: identical outputs together, problems first, "ignore numbers" merges counters/uptime
 base_job = runner.load_job(runner.list_jobs()[0]["id"])

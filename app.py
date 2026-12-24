@@ -733,8 +733,9 @@ def commands():
                 log("preset deleted", pname)
                 flash(f"Preset '{pname}' deleted.", "ok")
             else:
+                cred = "push" if request.form.get("cred") == "push" else "backup"
                 preset = {"command": request.form.get("command", ""), "mode": request.form.get("mode", "script"),
-                          "description": request.form.get("description", "")[:200]}
+                          "cred": cred, "description": request.form.get("description", "")[:200]}
                 core.update_state(lambda s: s["presets"].__setitem__(pname, preset))
                 log("preset saved", pname)
                 flash(f"Preset '{pname}' saved.", "ok")
@@ -776,7 +777,21 @@ def commands():
     push_ready = bool(st["push_creds"]["default"].get("username") or st["push_creds"]["models"]
                       or st["push_creds"]["groups"])
     tags = core.tags_by_name()
+    # Which user each account logs in as on each device, so the page can say who a run will log in as.
+    cfg, _err = core.load_config()
+    users = {}
+    for n in nodes:
+        kinds = ("backup", "push") if can("admin") else ("backup",)
+        users[n["name"]] = {k: core.resolve_access(cfg, st, n["name"], n.get("model"), n.get("group"), k)["username"]
+                            or "" for k in kinds}
+    want_cred = preset.get("cred", "backup")
+    if want_cred == "push" and not (can("admin") and push_ready):
+        if preset:
+            flash("This preset uses the command account, which " + ("isn't set up yet (Credentials page)."
+                  if can("admin") else "only admins can use.") + " The backup account is selected instead.", "error")
+        want_cred = "backup"
     return render_template("commands.html", nodes=nodes, preselect=preselect, presets=st["presets"],
+                           users=users, want_cred=want_cred,
                            tags=tags, all_tags=sorted({x for v in tags.values() for x in v}),
                            preset_name=preset_name if preset else "", preset=preset, push_ready=push_ready,
                            groups=sorted({n.get("group") or "" for n in nodes} - {""}),
