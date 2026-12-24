@@ -508,7 +508,7 @@ def resolve_access(cfg, st, name, model, group, kind="backup"):
     else:
         user = ov.get("username") or user
         pw = ov.get("password") or pw
-    for k in ("ssh_port", "enable", "ssh_proxy"):
+    for k in SOURCE_VARS:
         if ov.get(k) not in (None, ""):
             vars_[k] = ov[k]
     return {"username": user, "password": pw, "vars": vars_}
@@ -683,7 +683,7 @@ def compute_nodes(st, cfg=None):
         if cfg is not None:
             acc = resolve_access(cfg, st, ov_key, facts["os"], group)
             node.update({"username": acc["username"], "password": acc["password"]})
-            for k in ("ssh_port", "enable", "ssh_proxy"):
+            for k in SOURCE_VARS:
                 if k in acc["vars"]:
                     node[k] = acc["vars"][k]
         result.append({"node": node, "facts": facts, "excluded": reason, "override": bool(ov), "auto": auto,
@@ -771,12 +771,28 @@ def safe_name(s):
     return s.strip(" .")[:100]
 
 
+# Oxidized vars the panel can set per device; they reach Oxidized through the http source's vars_map.
+LEGACY_SSH_VARS = ("ssh_host_key", "ssh_kex", "ssh_encryption", "ssh_hmac")
+SOURCE_VARS = ("ssh_port", "enable", "ssh_proxy") + LEGACY_SSH_VARS
+# "Allow older SSH algorithms": modern ones first, so a device that has them still uses them (Oxidized also adds
+# every other algorithm it supports after these).
+LEGACY_SSH_PRESET = {
+    "ssh_host_key": "ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256,ssh-rsa",
+    "ssh_kex": "curve25519-sha256,ecdh-sha2-nistp256,diffie-hellman-group14-sha256,diffie-hellman-group14-sha1,"
+               "diffie-hellman-group-exchange-sha1,diffie-hellman-group1-sha1",
+    "ssh_encryption": "aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes128-ctr,aes256-cbc,aes128-cbc,"
+                      "3des-cbc",
+    "ssh_hmac": "hmac-sha2-512,hmac-sha2-256,hmac-sha1",
+}
+ALGO_LIST_RE = re.compile(r"^[A-Za-z0-9@._+-]+(,\s*[A-Za-z0-9@._+-]+)*$")
+
+
 def panel_source_config(token):
     return {"default": "http", "http": {
         "url": PANEL_SOURCE_URL,
         "map": {"name": "hostname", "ip": "ip", "model": "os", "group": "group",
                 "username": "username", "password": "password"},
-        "vars_map": {"ssh_port": "ssh_port", "enable": "enable", "ssh_proxy": "ssh_proxy"},
+        "vars_map": {k: k for k in SOURCE_VARS},
         "headers": {"X-Auth-Token": token}}}
 
 
@@ -982,25 +998,36 @@ def ensure_starter_config(st=None):
     return True
 
 
-def sync_source_token(st=None):
-    """If Oxidized takes its devices from this panel but holds a different key for it (the panel's data was
-    reset while Oxidized's config was kept, or a new key was made), Oxidized gets 401 and stops. Put the current
-    key into Oxidized's config and restart it. Returns True if it changed anything."""
+def sync_source_config(st=None):
+    """Keep Oxidized's source section in step with the panel, when Oxidized takes its devices from it:
+    - the key: if Oxidized holds a different one (the panel's data was reset while Oxidized's config was kept, or a
+      new key was made), Oxidized gets 401 and stops;
+    - vars_map: the per-device settings the panel serves (a config written by an older panel lacks newer ones).
+    Fixes what differs and restarts Oxidized. Returns True if it changed anything."""
     cfg, _err = load_config()
     if not cfg or not source_is_panel(cfg):
         return False
     st = st or load_state()
     token = st["source_token"]
-    headers = dig(cfg, "source", "http", "headers", default=None)
-    if not token or (isinstance(headers, dict) and headers.get("X-Auth-Token") == token):
+    http = cfg["source"]["http"]
+    headers = http.get("headers") if isinstance(http.get("headers"), dict) else {}
+    vmap = http.get("vars_map") if isinstance(http.get("vars_map"), dict) else {}
+    changes = []
+    if token and headers.get("X-Auth-Token") != token:
+        http["headers"] = {**headers, "X-Auth-Token": token}
+        changes.append("key for the device list")
+    missing = [k for k in SOURCE_VARS if k not in vmap]
+    if missing:
+        http["vars_map"] = {**vmap, **{k: k for k in missing}}
+        changes.append("per-device settings (" + ", ".join(missing) + ")")
+    if not changes:
         return False
-    cfg["source"]["http"]["headers"] = {**(headers if isinstance(headers, dict) else {}), "X-Auth-Token": token}
     save_config(cfg)
     try:
         restart_oxidized()
     except Exception:  # noqa: BLE001, S110 - Oxidized also retries on its own
         pass
-    audit("-", "-", "Oxidized's key for the device list updated")
+    audit("-", "-", "Oxidized's source settings updated: " + "; ".join(changes))
     return True
 
 

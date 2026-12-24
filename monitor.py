@@ -257,7 +257,7 @@ def start_background():
         while True:
             try:
                 core.ensure_starter_config()   # in case Oxidized wrote its own defaults after the panel started
-                core.sync_source_token()       # keep Oxidized's key for the device list current
+                core.sync_source_config()      # keep Oxidized's key and per-device settings current
                 core.clear_waiting_crash()
             except Exception:  # noqa: BLE001, S110
                 pass

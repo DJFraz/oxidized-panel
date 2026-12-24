@@ -61,6 +61,11 @@
     <label>Group override <input name="group" value="{{ ov.group or '' }}"></label>
     <label class="check"><input type="checkbox" name="clear_password" value="1"> Remove the password override</label>
     <label class="check"><input type="checkbox" name="clear_enable" value="1"> Remove the enable secret</label>
+    <label class="check"><input type="checkbox" name="enable_nopass" value="1"> Run enable, it asks for no password</label>
+    <details class="span3 legacy-ssh" {{ 'open' if ov.ssh_host_key or ov.ssh_kex or ov.ssh_encryption or ov.ssh_hmac }}>
+      <summary>Older SSH algorithms</summary>
+      {% with lv=ov, legacy_scope="this device", legacy_blank_keeps=False %}{% include "_legacy_ssh.html" %}{% endwith %}
+    </details>
     <div class="row">
       <button class="primary">Save device settings</button>
       <button name="action" value="clear" class="danger" onclick="return confirm('Remove all settings for this device?')">Remove all</button>

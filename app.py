@@ -65,7 +65,7 @@ if BEHIND_PROXY:
 app.wsgi_app = oxweb.remember_listen_port(app.wsgi_app)
 try:
     core.ensure_starter_config()              # fresh install: give Oxidized a config that uses this panel
-    core.sync_source_token()                  # panel data reset but Oxidized's config kept: give it the new key
+    core.sync_source_config()                 # e.g. panel data reset but Oxidized's config kept: give it the new key
 except Exception as _e:  # noqa: BLE001 - the panel must start even if Oxidized's folder isn't there
     print(f"Starter config not written: {_e}", flush=True)
 if os.environ.get("PANEL_MONITOR", "1") == "1":
@@ -400,7 +400,7 @@ def action_next():
     return redirect(url_for("dashboard"))
 
 
-DEVICE_FIELDS = ("name", "group", "model", "username", "password", "enable", "ssh_port", "ssh_proxy")
+DEVICE_FIELDS = ("name", "group", "model", "username", "password", "enable", "ssh_port", "ssh_proxy") + core.LEGACY_SSH_VARS
 
 
 @app.post("/devices/settings")
@@ -528,6 +528,7 @@ def node_settings(name):
         new_name = request.form.get("name", "").strip()
         try:
             port = int_field("ssh_port", lo=1, hi=65535)
+            legacy = _legacy_ssh_form(prefilled=True)
             if new_name:
                 if core.safe_name(new_name) != new_name:
                     raise ValueError('Names can\'t contain / \\ : * ? " < > | or start or end with a space or dot.')
@@ -550,6 +551,13 @@ def node_settings(name):
                 if request.form.get(k):
                     ov[k] = request.form[k]
                 if request.form.get(f"clear_{k}"):
+                    ov.pop(k, None)
+            if request.form.get("enable_nopass") and not request.form.get("clear_enable"):
+                ov["enable"] = True                    # Oxidized runs enable; the device asks for no password
+            for k, v in legacy.items():
+                if v:
+                    ov[k] = v
+                else:
                     ov.pop(k, None)
             if port:
                 ov["ssh_port"] = port
@@ -1002,7 +1010,7 @@ def source():
         elif form == "regen_token":
             core.update_state(lambda st: st.__setitem__("source_token", secrets.token_urlsafe(32)))
             log("source token regenerated")
-            if core.sync_source_token():
+            if core.sync_source_config():
                 flash("New source token made. Oxidized was given it and restarted.", "ok")
             else:
                 flash("New source token made. Click 'Point Oxidized at this panel' so Oxidized uses it.", "ok")
@@ -1084,6 +1092,25 @@ def _apply_entry(section, name, lower=False):
     return name, entry
 
 
+def _legacy_ssh_form(prefilled=False):
+    """Older-SSH settings from a form: {var: value, or None to remove}. With prefilled=False (credentials rows, whose
+    form starts empty) a blank field leaves the setting as it is; with prefilled=True (device page) blank removes."""
+    if request.form.get("legacy_ssh_clear"):
+        return dict.fromkeys(core.LEGACY_SSH_VARS)
+    if request.form.get("legacy_ssh"):
+        return dict(core.LEGACY_SSH_PRESET)
+    out = {}
+    for k in core.LEGACY_SSH_VARS:
+        v = request.form.get(k, "").strip()
+        if v:
+            if not core.ALGO_LIST_RE.match(v):
+                raise ValueError(f"{k}: give algorithm names separated by commas")
+            out[k] = ", ".join(x.strip() for x in v.split(","))
+        elif prefilled:
+            out[k] = None
+    return out
+
+
 def _set_var(entry, key, value):
     """Set or (value None) remove one of Oxidized's vars in a models/groups entry, dropping an empty vars."""
     if value is not None:
@@ -1147,6 +1174,8 @@ def credentials():
                         _set_var(entry, "enable", True)            # Oxidized: run enable, no password asked
                     elif request.form.get("enable"):
                         _set_var(entry, "enable", request.form["enable"])
+                    for k, v in _legacy_ssh_form().items():
+                        _set_var(entry, k, v)
                     section[n2] = entry
                 cfg[kind] = section
                 if not section:
@@ -1172,7 +1201,9 @@ def credentials():
             out.append({"name": name, "username": e.get("username", ""), "has_password": bool(e.get("password")),
                         "ssh_port": dig(e, "vars", "ssh_port", default=""),
                         "enable": "" if en in (None, False, "") else ("no password" if en is True else "password set"),
-                        "other": sorted(k for k in e if k not in ("username", "password", "vars"))})
+                        "other": sorted(k for k in e if k not in ("username", "password", "vars")) +
+                                 (["older SSH algorithms"] if any(dig(e, "vars", k) for k in core.LEGACY_SSH_VARS)
+                                  else [])})
         return out
 
     st = core.load_state()

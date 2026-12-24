@@ -228,7 +228,7 @@ h = get("/node/10.255.0.2"); assert "devpw" not in h and "en-secret" not in h an
 post("/node-settings/10.255.0.2", {"username": "devuser", "ssh_port": "99999"}); assert any("between" in m for _, m in flashes())
 post("/source/point", {"target": "panel"})
 cfg = core.load_config()[0]
-assert cfg["source"]["http"]["vars_map"] == {"ssh_port": "ssh_port", "enable": "enable", "ssh_proxy": "ssh_proxy"} and cfg["source"]["http"]["map"]["password"] == "password"
+assert cfg["source"]["http"]["vars_map"] == {k: k for k in core.SOURCE_VARS} and cfg["source"]["http"]["map"]["password"] == "password"
 st = core.load_state()
 nodes = {n["hostname"]: n for n in c.get("/source/nodes.json", headers={"X-Auth-Token": st["source_token"]}).get_json()}
 assert set(nodes) == {"10.20.0.1", "10.255.0.2", "10.30.0.5", "shop-sw", "lab1"}, set(nodes)
@@ -316,6 +316,28 @@ h = get("/credentials"); assert "en-secret" not in h and "password set" in h and
 post("/credentials", {"action": "save", "kind": "models", "name": "edgeswitch", "username": "sw", "clear_enable": "1"})
 assert "vars" not in core.load_config()[0]["models"]["edgeswitch"], "empty vars removed"
 post("/credentials", {"action": "delete", "kind": "models", "name": "edgeswitch"}); post("/credentials", {"action": "delete", "kind": "groups", "name": "switches"})
+# older SSH algorithms: per model (blank keeps, preset, clear, validation) and per device (served to Oxidized)
+post("/credentials", {"action": "save", "kind": "models", "name": "edgeswitch", "username": "sw", "ssh_host_key": "ssh-rsa"})
+assert core.load_config()[0]["models"]["edgeswitch"]["vars"] == {"ssh_host_key": "ssh-rsa"}
+post("/credentials", {"action": "save", "kind": "models", "name": "edgeswitch", "username": "sw2"})
+assert core.load_config()[0]["models"]["edgeswitch"]["vars"]["ssh_host_key"] == "ssh-rsa", "blank keeps"
+post("/credentials", {"action": "save", "kind": "models", "name": "edgeswitch", "username": "sw2", "legacy_ssh": "1"})
+v = core.load_config()[0]["models"]["edgeswitch"]["vars"]; assert v == core.LEGACY_SSH_PRESET and "ssh-rsa" in v["ssh_host_key"], v
+assert "older SSH algorithms" in get("/credentials")
+post("/credentials", {"action": "save", "kind": "models", "name": "edgeswitch", "username": "sw2", "ssh_kex": "bad;rm -rf"})
+assert any("ssh_kex" in m for k, m in flashes() if k == "error")
+post("/credentials", {"action": "save", "kind": "models", "name": "edgeswitch", "username": "sw2", "legacy_ssh_clear": "1"})
+assert "vars" not in core.load_config()[0]["models"]["edgeswitch"]
+post("/credentials", {"action": "delete", "kind": "models", "name": "edgeswitch"})
+post("/node-settings/lab1", {"ssh_host_key": "ssh-rsa, ssh-dss", "enable_nopass": "1"})
+n = {r["node"]["hostname"]: r["node"] for r in core.compute_nodes(core.load_state(), core.load_config()[0])}["lab1"]
+assert n["ssh_host_key"] == "ssh-rsa, ssh-dss" and n["enable"] is True and "ssh_kex" not in n, n
+h = get("/node/lab1"); assert 'value="ssh-rsa, ssh-dss"' in h and "<details class=\"span3 legacy-ssh\" open" in h
+post("/node-settings/lab1", {})
+assert core.load_state()["overrides"]["lab1"] == {"enable": True}, "blank removes the algorithms; enable, a secret, stays"
+post("/node-settings/lab1", {"clear_enable": "1", "enable_nopass": "1"})
+assert "lab1" not in core.load_state()["overrides"], "remove wins over no-password"
+assert set(core.SOURCE_VARS) <= set(core.panel_source_config("t")["http"]["vars_map"])
 post("/credentials", {"action": "push_delete", "kind": "groups", "name": "switches"}); assert "switches" not in core.load_state()["push_creds"]["groups"]
 print("4 credentials ok")
 

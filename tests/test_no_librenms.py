@@ -64,11 +64,16 @@ assert "restart" in open(S + "/restarted").read()
 cfg = core.load_config()[0]; cfg["source"]["http"]["headers"]["X-Auth-Token"] = "stale-key"; core.save_config(cfg)
 assert c.get("/source/nodes.json", headers={"X-Auth-Token": "stale-key"}).status_code == 401
 open(S + "/restarted", "w").close()
-assert core.sync_source_token() is True and "restart" in open(S + "/restarted").read()
+assert core.sync_source_config() is True and "restart" in open(S + "/restarted").read()
 new = core.load_config()[0]["source"]["http"]["headers"]["X-Auth-Token"]
 assert new == core.load_state()["source_token"] and c.get("/source/nodes.json", headers={"X-Auth-Token": new}).status_code == 200
 open(S + "/restarted", "w").close()
-assert core.sync_source_token() is False and open(S + "/restarted").read() == "", "nothing to do: no restart"
+assert core.sync_source_config() is False and open(S + "/restarted").read() == "", "nothing to do: no restart"
+# a config written by an older panel lacks newer per-device settings in vars_map: added, Oxidized restarted
+cfg = core.load_config()[0]; cfg["source"]["http"]["vars_map"] = {"ssh_port": "ssh_port", "enable": "enable", "ssh_proxy": "ssh_proxy"}; core.save_config(cfg)
+assert core.sync_source_config() is True and "restart" in open(S + "/restarted").read()
+assert core.load_config()[0]["source"]["http"]["vars_map"]["ssh_host_key"] == "ssh_host_key"
+open(S + "/restarted", "w").close(); assert core.sync_source_config() is False
 # a new key on the Source page goes to Oxidized straight away
 r = c.post("/source", data={"csrf": t, "form": "regen_token"}, follow_redirects=True).get_data(as_text=True)
 assert "Oxidized was given it and restarted" in r
