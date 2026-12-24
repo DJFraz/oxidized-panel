@@ -352,7 +352,24 @@ def dashboard():
     problems = core.setup_problems() if can("admin") else []
     return render_template("dashboard.html", nodes=nodes, counts=counts, tags=tags, devinfo=devinfo, problems=problems,
                            tag_items=core.tag_items() if can("admin") else [],
+                           model_items=_model_items() if can("admin") else [],
+                           unknown_models=[{"name": x["hostname"], "model": x["os"]} for x in core.cached_source() or []
+                                           if x.get("os") and not oxmodels.is_known(x["os"])] if can("admin") else [],
+                           group_items=[[g, ""] for g in sorted({n.get("group") or "" for n in nodes} - {""})],
                            setup=setup if not nodes and not setup["ready"] else None)
+
+
+def _model_items():
+    """[[model, note]] for model suggestions: models in use first (with counts), then every model Oxidized has."""
+    used = {}
+    for x in core.cached_source() or []:
+        if x.get("os"):
+            used[x["os"].lower()] = used.get(x["os"].lower(), 0) + 1
+    custom = set(oxmodels.custom())
+    items = [[m, f"{c} device{'s' if c != 1 else ''}" + ("" if oxmodels.is_known(m) else ", unknown to Oxidized")]
+             for m, c in sorted(used.items(), key=lambda x: (-x[1], x[0]))]
+    items += [[m, "custom model" if m in custom else ""] for m in oxmodels.known() if m not in used]
+    return items
 
 
 @app.get("/nodes-status.json")
@@ -508,11 +525,16 @@ def node(full):
     ov["has_password"] = bool(ov.pop("password", None))
     ov["has_enable"] = bool(ov.pop("enable", None))
     ov["tags_text"] = ", ".join(ov.pop("tags", []) or [])
+    served = next((x for x in core.cached_source() or [] if x.get("hostname") == name), {})
+    model_now = served.get("os") or (n or {}).get("model") or ""
+    model_default = served.get("_default_os", "")
     cfg, _ = core.load_config()
     kind, ext = device_kind(name, (n or {}).get("model"))
     return render_template("node.html", full=full, n=n, name=name, versions=versions, current=current,
                            kind=kind, file=f"{name}-{versions[0]['short']}{ext}" if versions else f"{name}{ext}",
                            tags=core.tags_by_name().get(name, []), tag_items=core.tag_items(),
+                           model_items=_model_items(), model_now=model_now, model_default=model_default,
+                           model_known=oxmodels.is_known(model_now) if model_now else True,
                            have_repo=bool(repo), ov=ov, using_panel=core.source_is_panel(cfg))
 
 

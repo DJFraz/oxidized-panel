@@ -35,8 +35,13 @@
 <div class="flash error">Oxidized doesn't list this device right now. Showing what's saved in git.</div>
 {% endif %}
 
+{% if not model_known %}
+<div class="flash error">Oxidized has no model called <b>{{ model_now }}</b>, so it skips this device. Set the model
+  below{% if can('admin') %} (Device-specific settings){% endif %}, or map this OS to a model on Source &amp; filters.</div>
+{% endif %}
+
 {% if can('admin') %}
-<details class="card" {{ 'open' if ov|length > 2 or ov.has_password or ov.has_enable }}>
+<details class="card" {{ 'open' if (not model_known) or ov|length > 2 or ov.has_password or ov.has_enable }}>
   <summary><b>Device-specific settings</b> {% if ov|length > 2 or ov.has_password or ov.has_enable %}<span class="badge good">set</span>{% endif %}</summary>
   {% if not using_panel %}<p class="flash error">These only take effect once Oxidized takes its node list from the panel
     (Source &amp; filters → Point Oxidized at this panel).</p>{% endif %}
@@ -57,7 +62,8 @@
     <label>Enable secret (Cisco-style) {% if ov.has_enable %}<span class="muted">(set)</span>{% endif %}
       <input type="password" name="enable" autocomplete="new-password"></label>
     <label>Jump host (user@host) <input name="ssh_proxy" value="{{ ov.ssh_proxy or '' }}"></label>
-    <label>Model override <input name="model" value="{{ ov.model or '' }}" placeholder="e.g. routeros"></label>
+    <label>Model {% if ov.model %}<span class="muted">(set here{% if model_default %}; without it: {{ model_default }}{% endif %})</span>{% elif model_default %}<span class="muted">(now {{ model_default }}, from LibreNMS or the OS map)</span>{% endif %}
+      <input name="model" value="{{ ov.model or '' }}" placeholder="{{ model_default or 'e.g. routeros' }}" autocomplete="off"></label>
     <label>Group override <input name="group" value="{{ ov.group or '' }}"></label>
     <label class="check"><input type="checkbox" name="clear_password" value="1"> Remove the password override</label>
     <label class="check"><input type="checkbox" name="clear_enable" value="1"> Remove the enable secret</label>
@@ -136,5 +142,6 @@
 </script>
 {% endif %}
 <script src="{{ url_for('static', filename='suggest.js') }}"></script>
-<script>{ const t = document.querySelector('input[name=tags]'); if (t) suggest(t, {{ tag_items|tojson }}, {multi: true}); }</script>
+<script>{ const t = document.querySelector('input[name=tags]'); if (t) suggest(t, {{ tag_items|tojson }}, {multi: true});
+  const m = document.querySelector('input[name=model]'); if (m) suggest(m, {{ model_items|tojson }}); }</script>
 {% endblock %}

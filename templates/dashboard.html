@@ -35,6 +35,12 @@
 <div class="flash error">Setup check: {{ problems|length }} problem{{ 's' if problems|length > 1 }} with Oxidized's setup
   stop{{ 's' if problems|length == 1 }} the panel from working fully. <a href="{{ url_for('service') }}">See them on the Service page</a>.</div>
 {% endif %}
+{% if unknown_models %}
+<div class="flash error">Oxidized skips {{ unknown_models|length }} device{{ 's' if unknown_models|length > 1 }} because it
+  has no such model:
+  {% for u in unknown_models[:10] %}<a href="{{ url_for('node', full=u.name) }}">{{ u.name }}</a> ({{ u.model }}){{ ', ' if not loop.last }}{% endfor %}{% if unknown_models|length > 10 %}, …{% endif %}.
+  Set the model on the device's page, or map the OS on <a href="{{ url_for('source') }}">Source &amp; filters</a>.</div>
+{% endif %}
 {% if setup %}
 <div class="card getting-started">
   <h2>Getting started</h2>
@@ -465,6 +471,10 @@ document.addEventListener('DOMContentLoaded', () => {
 </script>
 {% if can('admin') %}
 <script src="{{ url_for('static', filename='suggest.js') }}"></script>
-<script>suggest(document.getElementById('tagin'), {{ tag_items|tojson }}, {onPick: () => addTagsFromInput()});</script>
+<script>
+suggest(document.getElementById('tagin'), {{ tag_items|tojson }}, {onPick: () => addTagsFromInput()});
+suggest(document.querySelector('#editor input[name=model]'), {{ model_items|tojson }});
+suggest(document.querySelector('#editor input[name=group]'), {{ group_items|tojson }});
+</script>
 {% endif %}
 {% endblock %}

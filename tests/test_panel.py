@@ -564,6 +564,15 @@ h = get("/node/Aspen-Twr"); assert "suggest.js" in h and '["tower", "1 device"]'
 h = get("/"); assert "suggest(document.getElementById('tagin')" in h and '"tower"' in h
 assert "suggest(" not in get("/", cl=op), "the tag editor is for admins"
 assert c.get("/static/suggest.js").status_code == 200
+# device type: suggestions (models in use first, then all Oxidized has), where the default comes from, warnings
+h = get("/node/Aspen-Twr"); assert "suggest(m, " in h and '["routeros", "' in h and "from LibreNMS or the OS map" in h
+assert "Oxidized has no model called" not in h
+h = get("/"); assert "input[name=model]')" in h and "Oxidized skips" not in h
+core.write_source_cache(core.cached_source() + [{"hostname": "odd-9", "ip": "10.9.9.99", "os": "edgeosolt", "group": "default"}])
+h = get("/"); assert "Oxidized skips 1 device" in h and "odd-9</a> (edgeosolt)" in h, h[h.find("skips"):][:300]
+assert "Oxidized has no model called <b>edgeosolt</b>" in get("/node/odd-9")
+assert "Oxidized skips" not in get("/", cl=op)
+core.write_source_cache([x for x in core.cached_source() if x["hostname"] != "odd-9"])
 print("8b tags ok")
 j = vw.get("/nodes-status.json").get_json(); assert {x["name"] for x in j} == {"10.20.0.1", "10.255.0.2"} and j[0]["status"] in ("success", "no_connection"), j
 assert A.app.test_client().get("/nodes-status.json").status_code == 302      # needs a login

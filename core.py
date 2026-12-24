@@ -679,7 +679,9 @@ def compute_nodes(st, cfg=None):
         facts["tags"] = sorted(tags)
         # "_key" and "_tags" are ignored by Oxidized; the panel uses them for renamed devices and tags.
         node = {"hostname": name, "ip": facts["ip"], "os": facts["os"], "group": group, "_key": ov_key,
-                "_tags": facts["tags"]}
+                "_tags": facts["tags"],
+                # also ignored by Oxidized: the model this device gets without its own setting, for the device page
+                "_default_os": mapped or src_os}
         if cfg is not None:
             acc = resolve_access(cfg, st, ov_key, facts["os"], group)
             node.update({"username": acc["username"], "password": acc["password"]})
