@@ -648,7 +648,44 @@ def compare():
 @app.route("/changes")
 @require("viewer")
 def changes():
-    return render_template("changes.html", rows=core.recent_changes(300))
+    orphans = None
+    if can("admin"):
+        try:
+            orphans = core.orphan_files(core.ox_nodes_raw())
+        except Exception:  # noqa: BLE001 - Oxidized not answering: without its device list nothing can be judged
+            orphans = None
+    return render_template("changes.html", rows=core.recent_changes(300), orphans=orphans)
+
+
+@app.post("/changes/remove-files")
+@require("admin")
+def remove_files():
+    wanted = set(request.form.getlist("file"))
+    try:
+        nodes = core.ox_nodes_raw()
+    except Exception:  # noqa: BLE001
+        flash("Oxidized isn't answering, so the panel can't tell which files still belong to a device. "
+              "Nothing was removed.", "error")
+        return redirect(url_for("changes"))
+    by_repo = {}
+    for o in core.orphan_files(nodes):              # only files that are still orphans now, whatever was posted
+        if f"{o['repo']}|{o['path']}" in wanted:
+            by_repo.setdefault(o["repo"], []).append(o["path"])
+    if not by_repo:
+        flash("Pick at least one file to remove.", "error")
+        return redirect(url_for("changes"))
+    done = 0
+    for repo, paths in by_repo.items():
+        try:
+            core.remove_files(repo, paths, session["user"])
+            done += len(paths)
+            log("removed files with no current device", f"{repo}: " + ", ".join(paths))
+        except Exception as e:  # noqa: BLE001
+            flash(f"{repo}: {e}", "error")
+    if done:
+        flash(f"Removed {done} file(s). Their history is kept: earlier versions can still be viewed and restored "
+              "from the device's history or git. The next GitHub push removes them there too.", "ok")
+    return redirect(url_for("changes"))
 
 
 @app.route("/help/restore")

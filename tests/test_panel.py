@@ -613,4 +613,32 @@ tok = core.load_state()["source_token"]
 assert c.get("/source/nodes.json", headers={"X-Auth-Token": tok}).status_code == 200
 assert c.get("/source/nodes.json", headers={"X-Auth-Token": tok, "X-Forwarded-For": "1.2.3.4"}).status_code == 404
 print("11 security ok")
+# ---------- files left behind by renamed/removed devices: listed for admins, removed by a commit, history kept
+REPO = S + "/ox/configs.git"
+def ls(): return subprocess.run(["git", "--git-dir", REPO, "ls-tree", "-r", "--name-only", "HEAD"], capture_output=True, text=True, check=True).stdout.split()
+sh("git", "pull", "-q", REPO, "master")
+os.makedirs(W + "/old", exist_ok=True)
+open(W + "/default/10.20.0-1", "w").write("old name of 10.20.0.1\n")        # a renamed device's old file
+open(W + "/old/gone-router", "w").write("removed device\n")
+sh("git", "add", "-A"); sh("git", "commit", "-qm", "old files"); sh("git", "push", "-q", REPO, "HEAD:master")
+h = get("/changes")
+assert "Files with no current device (2)" in h and 'value="configs.git|default/10.20.0-1"' in h and 'value="configs.git|old/gone-router"' in h, h[h.find("leftover"):][:600]
+assert 'value="configs.git|default/10.20.0.1"' not in h and 'value="configs.git|10.255.0.2"' not in h, "current devices are never listed"
+assert "<td>10.20.0.1</td>" in h, "the renamed file's likely current device"
+post("/users", {"action": "save", "name": "op2", "role": "operator", "password": "operator-pass-22"})
+op2 = A.app.test_client(); OT2 = login(op2, "op2", "operator-pass-22")
+assert "Files with no current device" not in get("/changes", cl=op2), "admins only"
+post("/changes/remove-files", {"file": ["configs.git|default/10.20.0-1"]}, 403, cl=op2, tok=OT2)
+before = ls()
+post("/changes/remove-files", {"file": ["configs.git|default/10.20.0-1", "configs.git|default/10.20.0.1", "configs.git|../x"]})
+after = ls()
+assert "default/10.20.0-1" not in after and "default/10.20.0.1" in after and "10.255.0.2" in after and "old/gone-router" in after, after
+assert set(before) - set(after) == {"default/10.20.0-1"}, "a current device's file is never removed, whatever is posted"
+assert any("Removed 1 file(s)" in m for _, m in flashes())
+log1 = subprocess.run(["git", "--git-dir", REPO, "log", "--format=%an|%s", "--", "default/10.20.0-1"], capture_output=True, text=True).stdout.splitlines()
+assert len(log1) == 2 and log1[0].startswith("Oxidized Panel|Remove 1 file(s)") and "by admin" in log1[0], log1
+assert subprocess.run(["git", "--git-dir", REPO, "show", "HEAD~1:default/10.20.0-1"], capture_output=True, text=True).stdout == "old name of 10.20.0.1\n", "history kept"
+assert "Files with no current device (1)" in get("/changes")
+assert any("removed files with no current device" in l for l in open(S + "/data/audit.log"))
+print("12 left-over files ok")
 print("ALL PANEL TESTS PASSED")

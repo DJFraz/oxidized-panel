@@ -251,6 +251,85 @@ def recent_changes(limit=200):
 
 
 OID_RE = re.compile(r"^[0-9a-f]{7,40}$")
+_git_write_lock = threading.Lock()
+
+
+def _squash(s):
+    return re.sub(r"[^a-z0-9]", "", (s or "").lower())
+
+
+def orphan_files(nodes):
+    """Files in Oxidized's repositories that belong to no current device: left behind when a device is renamed or
+    removed (Oxidized never deletes a file). [{repo, path, date, guess}], guess = the current device it most likely
+    belonged to, or "". Needs Oxidized's current device list: with none, nothing is listed (all would look
+    orphaned)."""
+    if not nodes:
+        return []
+    current, by_squash = set(), {}
+    for n in nodes:
+        name, group = n.get("name") or "", n.get("group")
+        current |= {name, f"{group}/{name}" if group else name, n.get("full_name") or name}
+        by_squash.setdefault(_squash(name), name)
+    out = []
+    for repo in repos():
+        ls = git(repo, "ls-tree", "-r", "--name-only", "HEAD")
+        if ls.returncode != 0:
+            continue
+        for path in ls.stdout.splitlines():
+            if path in current:
+                continue
+            date = git(repo, "log", "-1", "--format=%aI", "--", path).stdout.strip()
+            out.append({"repo": os.path.basename(repo), "path": path, "date": local_time(date) if date else "",
+                        "guess": by_squash.get(_squash(path.rsplit("/", 1)[-1]), "")})
+    out.sort(key=lambda r: (r["repo"], r["path"].lower()))
+    return out
+
+
+def remove_files(repo_name, paths, who):
+    """Remove files from an Oxidized repository with one commit, so every earlier version stays in its history.
+    Oxidized builds each new commit on the current HEAD, so the files stay removed. Returns the new commit id."""
+    repo = next((r for r in repos() if os.path.basename(r) == repo_name), None)
+    if not repo or not paths:
+        raise ValueError("Nothing to remove.")
+    with _git_write_lock:
+        ref = git(repo, "symbolic-ref", "-q", "HEAD").stdout.strip() or "HEAD"
+        old = git(repo, "rev-parse", "--verify", "HEAD").stdout.strip()
+        if not old:
+            raise RuntimeError("The repository has no commits yet.")
+        tmp_index = os.path.join(DATA_DIR, f"remove-files.{os.getpid()}.index")
+        tmp_tree = os.path.join(DATA_DIR, f"remove-files.{os.getpid()}.tree")   # empty: git wants a work tree here
+        os.makedirs(tmp_tree, exist_ok=True)
+        env = {**os.environ, "GIT_INDEX_FILE": tmp_index, "GIT_WORK_TREE": tmp_tree,
+               "GIT_AUTHOR_NAME": "Oxidized Panel", "GIT_AUTHOR_EMAIL": "oxidized@localhost",
+               "GIT_COMMITTER_NAME": "Oxidized Panel", "GIT_COMMITTER_EMAIL": "oxidized@localhost"}
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            for args in (["read-tree", old], ["update-index", "--force-remove", "--", *paths]):
+                r = git(repo, *args, env=env)
+                if r.returncode:
+                    raise RuntimeError(r.stderr.strip() or "git " + args[0] + " failed")
+            tree = git(repo, "write-tree", env=env).stdout.strip()
+            msg = (f"Remove {len(paths)} file(s) that belong to no current device (by {who} in the panel)\n\n" +
+                   "\n".join(f"- {p}" for p in paths) + "\n")
+            new = subprocess.run(["git", "-c", "safe.directory=*", "--git-dir", repo, "commit-tree", tree, "-p", old],
+                                 input=msg, capture_output=True, text=True, timeout=30, env=env).stdout.strip()
+            if not new:
+                raise RuntimeError("Could not make the commit.")
+            # only if HEAD hasn't moved meanwhile (Oxidized saving a backup): no change of Oxidized's is lost
+            r = git(repo, "update-ref", "-m", "panel: remove files", ref, new, old)
+            if r.returncode:
+                raise RuntimeError("Oxidized saved a backup at the same moment; nothing was removed. Try again.")
+        finally:
+            if os.path.exists(tmp_index):
+                os.remove(tmp_index)
+            shutil.rmtree(tmp_tree, ignore_errors=True)
+        for root, dirs, files in os.walk(repo):          # new objects belong to Oxidized, which writes here next
+            for p in [root] + [os.path.join(root, x) for x in files + dirs]:
+                try:
+                    os.lchown(p, OX_UID, OX_UID)
+                except OSError:
+                    pass
+    return new
 
 
 # --------------------------------------------------------------------------- oxidized config file

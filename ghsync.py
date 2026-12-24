@@ -2,7 +2,8 @@
 
 * "panel" (default): the panel pushes. Oxidized names each backup after the device ("default/core-1"), without an
   extension; the panel keeps its own copy of the repository in which every file gets an extension chosen by the
-  device's model (e.g. RouterOS ".rsc"), commit for commit, and pushes that. Oxidized's repository is never changed.
+  device's model (e.g. RouterOS ".rsc"), commit for commit, and pushes that. The sync never changes Oxidized's
+  repository (only an admin removing left-over files on the Changes page does, with a normal commit that this copies).
 * "oxidized": Oxidized's own githubrepo hook pushes its repository as it is (no extensions). See app.py.
 
 The copy is made with git fast-export | (rename paths) | git fast-import, with marks files so each sync only

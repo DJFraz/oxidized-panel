@@ -14,4 +14,28 @@
   {% else %}<tr><td colspan="4" class="muted">No saved configs yet.</td></tr>{% endfor %}
   </tbody>
 </table>
+
+{% if orphans %}
+<h2 id="leftover">Files with no current device ({{ orphans|length }})</h2>
+<p class="muted">Oxidized never deletes a device's file. When a device is renamed or removed, its old file stays and
+  looks like a current backup. Removing one here commits its removal: its history is kept, and every earlier version
+  can still be viewed and restored. Check before removing: a device that is only switched off for now is listed too.</p>
+<form method="post" action="{{ url_for('remove_files') }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <table id="orph">
+    <thead><tr><th class="cb"><input type="checkbox" onclick="for (const c of document.querySelectorAll('#orph tbody input')) c.checked = this.checked" title="Tick or clear all"></th>
+      <th>File</th><th>Last change</th><th>Probably now</th></tr></thead>
+    <tbody>
+    {% for o in orphans %}
+    <tr><td class="cb"><input type="checkbox" name="file" value="{{ o.repo }}|{{ o.path }}"></td>
+      <td><code>{{ o.path }}</code>{% if orphans|map(attribute='repo')|unique|list|length > 1 %} <span class="muted">{{ o.repo }}</span>{% endif %}</td>
+      <td>{{ o.date }}</td>
+      <td>{% if o.guess %}{{ o.guess }}{% else %}<span class="muted">no current device with a similar name</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="row"><button class="danger" onclick="const n = document.querySelectorAll('#orph tbody input:checked').length;
+      if (!n) { alert('Pick at least one file.'); return false; } return confirm('Remove ' + n + ' file(s)? Their history is kept.')">Remove selected files</button></div>
+</form>
+{% endif %}
 {% endblock %}
