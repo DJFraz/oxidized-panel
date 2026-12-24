@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Oxidized Panel{% endblock %}</title>
+<script>
+/* Theme: "auto" follows the OS; the choice is kept in this browser. Runs before the page draws (no flash). */
+(function () {
+  var mq = window.matchMedia('(prefers-color-scheme: dark)');
+  function pref() { return localStorage.getItem('theme') || 'auto'; }
+  function apply() {
+    var p = pref(), dark = p === 'dark' || (p === 'auto' && mq.matches);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    var b = document.getElementById('theme-btn');
+    if (b) b.textContent = {auto: '◐ Auto', light: '☀ Light', dark: '☾ Dark'}[p];
+  }
+  window.cycleTheme = function () {
+    var order = ['auto', 'light', 'dark'];
+    localStorage.setItem('theme', order[(order.indexOf(pref()) + 1) % 3]);
+    apply();
+  };
+  if (mq.addEventListener) mq.addEventListener('change', apply);
+  apply();
+  document.addEventListener('DOMContentLoaded', apply);
+})();
+/* Dropdown menus (<details class="menu">): close on a click outside or Esc; only one open at a time. */
+document.addEventListener('click', function (e) {
+  document.querySelectorAll('details.menu[open]').forEach(function (m) { if (!m.contains(e.target)) m.removeAttribute('open'); });
+});
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') document.querySelectorAll('details.menu[open]').forEach(function (m) { m.removeAttribute('open'); m.querySelector('summary').focus(); });
+});
+</script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+{% block head %}{% endblock %}
+</head>
+<body>
+{% if user %}
+{% set ep = request.endpoint %}
+<div class="layout">
+<aside class="side">
+  <a class="brand" href="{{ url_for('dashboard') }}">Oxidized Panel</a>
+  <nav>
+    <h4>Backups</h4>
+    <a href="{{ url_for('dashboard') }}" class="{{ 'on' if ep in ('dashboard','node','node_version','node_diff') }}">Devices</a>
+    <a href="{{ url_for('changes') }}" class="{{ 'on' if ep == 'changes' }}">Changes</a>
+    <a href="{{ url_for('search') }}" class="{{ 'on' if ep == 'search' }}">Search</a>
+    <a href="{{ url_for('compare') }}" class="{{ 'on' if ep == 'compare' }}">Compare</a>
+    <a href="{{ url_for('inventory') }}" class="{{ 'on' if ep == 'inventory' }}">Inventory</a>
+    {% if can('operator') %}<a href="{{ url_for('oxidized_web') }}" target="_blank" rel="noopener" class="ext"
+       title="Oxidized's own web pages, behind the panel login (opens in a new tab)">Oxidized<svg class="ext-icon" viewBox="0 0 16 16" width="12" height="12" aria-label="opens in a new tab" role="img"><path d="M9 2h5v5M14 2 7.5 8.5M12 9.5V13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>{% endif %}
+    <h4>Commands</h4>
+    {% if can('operator') %}<a href="{{ url_for('commands') }}" class="{{ 'on' if ep == 'commands' }}">Run commands</a>{% endif %}
+    <a href="{{ url_for('jobs') }}" class="{{ 'on' if ep in ('jobs','job') }}">Job history</a>
+    {% if can('admin') %}
+    <h4>Admin</h4>
+    <a href="{{ url_for('source') }}" class="{{ 'on' if ep == 'source' }}">Source &amp; filters</a>
+    <a href="{{ url_for('credentials') }}" class="{{ 'on' if ep == 'credentials' }}">Credentials</a>
+    <a href="{{ url_for('notifications') }}" class="{{ 'on' if ep == 'notifications' }}">Notifications</a>
+    <a href="{{ url_for('github') }}" class="{{ 'on' if ep == 'github' }}">GitHub</a>
+    <a href="{{ url_for('settings') }}" class="{{ 'on' if ep == 'settings' }}">Settings</a>
+    <a href="{{ url_for('raw') }}" class="{{ 'on' if ep == 'raw' }}">Raw config</a>
+    <a href="{{ url_for('service') }}" class="{{ 'on' if ep == 'service' }}">Service</a>
+    <a href="{{ url_for('users') }}" class="{{ 'on' if ep == 'users' }}">Users</a>
+    <a href="{{ url_for('audit_page') }}" class="{{ 'on' if ep == 'audit_page' }}">Audit log</a>
+    {% endif %}
+    <h4>Help</h4>
+    <a href="{{ url_for('help_restore') }}" class="{{ 'on' if ep == 'help_restore' }}">Restoring configs</a>
+  </nav>
+  <div class="foot">
+    <a href="{{ url_for('account') }}" class="who">{{ user }} <span>{{ role }}</span></a>
+    <div class="tz muted" title="Times in the panel are shown in this time zone (TZ in docker-compose.yml)">Times: {{ tz }}</div>
+    <div class="tz muted">Oxidized Panel {{ version }}</div>
+    <div class="row between">
+      <button type="button" id="theme-btn" class="theme" onclick="cycleTheme()" title="Theme: Auto (follows your system), Light or Dark">◐ Auto</button>
+      <form method="post" action="{{ url_for('logout') }}" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Log out</button>
+      </form>
+    </div>
+  </div>
+</aside>
+{% else %}
+<button type="button" id="theme-btn" class="theme theme-float" onclick="cycleTheme()" title="Theme">◐ Auto</button>
+{% endif %}
+<main>
+  {% with msgs = get_flashed_messages(with_categories=true) %}
+    {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
+  {% endwith %}
+  {% block body %}{% endblock %}
+</main>
+{% if user %}</div>{% endif %}
+</body>
+</html>

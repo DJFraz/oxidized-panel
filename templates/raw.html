@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Raw config</h1>
+<p class="muted">The Oxidized <code>config</code> file. It's checked as YAML before saving, and the previous version is
+kept (restore it from the Service page). Contains passwords: don't paste it anywhere.</p>
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <textarea name="text" rows="34" class="mono" spellcheck="false">{{ text }}</textarea>
+  <div class="row">
+    <label class="check"><input type="checkbox" name="restart" value="1" checked> Restart Oxidized after saving</label>
+    <button class="primary">Save config</button>
+  </div>
+</form>
+{% endblock %}

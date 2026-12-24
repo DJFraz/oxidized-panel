@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block body %}
+<p><a href="{{ url_for('node', full=full) }}">← {{ name }}</a></p>
+<h1>{{ name }} <span class="muted">{{ title }}</span></h1>
+<pre class="diff">{% for kind, line in lines %}<span class="{{ kind }}">{{ line }}</span>
+{% endfor %}</pre>
+{% endblock %}

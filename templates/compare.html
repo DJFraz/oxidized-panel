@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Compare two devices</h1>
+<p class="muted">Shows the differences between the latest saved configs of two devices, e.g. to check that two
+towers are set up the same way.</p>
+<form method="get" class="row">
+  <select name="a" required><option value="">first device…</option>
+    {% for n in nodes %}<option value="{{ n._full }}" {{ 'selected' if n._full == a }}>{{ n.name }}</option>{% endfor %}</select>
+  <select name="b" required><option value="">second device…</option>
+    {% for n in nodes %}<option value="{{ n._full }}" {{ 'selected' if n._full == b }}>{{ n.name }}</option>{% endfor %}</select>
+  <button class="primary">Compare</button>
+</form>
+{% if lines is not none %}
+<pre class="diff">{% for kind, line in lines %}<span class="{{ kind }}">{{ line }}</span>
+{% endfor %}</pre>
+{% endif %}
+{% endblock %}

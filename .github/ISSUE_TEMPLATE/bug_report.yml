@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in the panel doesn't work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problems: please don't report them here. See SECURITY.md for private reporting.
+        Remove passwords, tokens, customer names and public IP addresses from anything you paste.
+  - type: input
+    id: version
+    attributes:
+      label: Panel version
+      description: Shown at the bottom of the left menu, e.g. 1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How is it installed?
+      options:
+        - Prebuilt image from GHCR
+        - Built from source (docker compose build)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: oxidized
+    attributes:
+      label: Oxidized version
+      description: The first lines of `docker logs oxidized` show it, e.g. 1.0.0-3-g2b961f1d
+  - type: dropdown
+    id: source
+    attributes:
+      label: Device source
+      options:
+        - LibreNMS
+        - Extra devices typed into the panel
+        - Oxidized's own source (router.db, SQL, HTTP)
+        - A mix
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Steps to reproduce help most.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Output of `docker logs --tail 100 oxidized-panel`, and the Service page's Setup check if it shows problems.
+      render: text

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Config changes</h1>
+<p class="muted">Every saved change across all devices, newest first.</p>
+<input class="filter" placeholder="Filter by device" oninput="for (const tr of document.querySelectorAll('#ch tbody tr')) tr.style.display = tr.textContent.toLowerCase().includes(this.value.toLowerCase()) ? '' : 'none'">
+<table id="ch">
+  <thead><tr><th>When</th><th>Device</th><th>Version</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr><td>{{ r.date }}</td><td><a href="{{ url_for('node', full=r.path) }}">{{ r.path }}</a></td>
+      <td><code>{{ r.oid[:8] }}</code></td>
+      <td><a href="{{ url_for('node_diff', full=r.path, new=r.oid) }}">what changed</a> ·
+          <a href="{{ url_for('node_version', full=r.path, oid=r.oid) }}">view</a></td></tr>
+  {% else %}<tr><td colspan="4" class="muted">No saved configs yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}

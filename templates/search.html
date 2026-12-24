@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Search configs</h1>
+<form method="get" class="row">
+  <input name="q" value="{{ q }}" placeholder="Text to find, e.g. an IP, a comment or a setting" class="grow" autofocus>
+  <label class="check"><input type="checkbox" name="regex" value="1" {{ 'checked' if regex }}> regex</label>
+  <button class="primary">Search</button>
+</form>
+<p class="muted">Searches the latest saved config of every device. Case is ignored; at most 20 hits per device.</p>
+{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+{% if q %}
+<p>{{ results|length }} match{{ 'es' if results|length != 1 }}.</p>
+<table>
+  <thead><tr><th>Device</th><th>Line</th><th>Text</th></tr></thead>
+  <tbody>
+  {% for r in results %}
+  <tr><td><a href="{{ url_for('node', full=r.path) }}">{{ r.path }}</a></td><td>{{ r.line }}</td><td><code>{{ r.text }}</code></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

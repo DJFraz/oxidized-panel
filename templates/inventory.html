@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="row between">
+  <h1>Inventory <span class="muted">({{ rows|length }})</span></h1>
+  {% if rows %}<a class="button" href="{{ url_for('inventory', csv=1) }}">Download CSV</a>{% endif %}
+</div>
+<p class="muted">Hardware, software version and serial numbers for every LibreNMS device.</p>
+{% if error %}<div class="flash error">LibreNMS: {{ error }}</div>{% endif %}
+<input class="filter" placeholder="Filter" oninput="for (const tr of document.querySelectorAll('#inv tbody tr')) tr.style.display = tr.textContent.toLowerCase().includes(this.value.toLowerCase()) ? '' : 'none'">
+<table id="inv">
+  <thead><tr><th>Name</th><th>sysName</th><th>Hostname / IP</th><th>OS</th><th>Hardware</th><th>Version</th><th>Serial</th><th>Location</th><th>Uptime (days)</th><th>State</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr><td>{{ r.name }}</td><td class="muted">{{ r.sysname }}</td><td>{{ r.hostname }}</td><td>{{ r.os }}</td><td>{{ r.hardware }}</td><td>{{ r.version }}</td>
+      <td><code>{{ r.serial }}</code></td><td>{{ r.location }}</td><td>{{ r.uptime_days }}</td>
+      <td><span class="badge {{ 'good' if r.status == 'up' else 'bad' }}">{{ r.status }}</span></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

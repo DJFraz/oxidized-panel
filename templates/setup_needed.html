@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="card narrow">
+  <h1>Set an admin password first</h1>
+  <p>No admin password is set. Add <code>PANEL_ADMIN_PASSWORD</code> to the panel's environment in
+  <code>docker-compose.yml</code>, then run <code>docker compose up -d panel</code>.</p>
+  <p>The panel stores only a hash of it. After you log in, change it on the Account page and remove the
+  variable from the compose file.</p>
+</div>
+{% endblock %}

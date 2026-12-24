@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block body %}
+<p><a href="{{ url_for('node', full=full) }}">← {{ name }}</a></p>
+<div class="row between">
+  <h1>{{ name }} <span class="muted">version {{ oid[:8] }}</span></h1>
+  <div class="row">
+    <a class="button" href="{{ url_for('help_restore') }}">How to restore</a>
+    <a class="button" href="{{ url_for('node_version', full=full, oid=oid, download=1) }}">Download</a>
+  </div>
+</div>
+<pre class="config">{{ text }}</pre>
+{% endblock %}

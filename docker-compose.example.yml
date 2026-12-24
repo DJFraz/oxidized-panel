@@ -1,0 +1,66 @@
+# Oxidized + Oxidized Panel (+ optional Caddy for HTTPS).
+# Copy to docker-compose.yml in this folder, next to a config/ folder holding Oxidized's config, and a .env
+# (see .env.example). If your compose file lives elsewhere (e.g. /opt/oxidized with this project in ./panel),
+# change the two "build:" lines to ./panel and ./panel/caddy, and keep .env next to the compose file.
+#   docker compose up -d                          # panel on http://<host>:8640, Oxidized web on :8641
+#   docker compose --profile https up -d          # with Caddy: https://$PANEL_DOMAIN (then remove the panel's ports)
+#   docker compose build                          # optional: build the panel from this folder instead of downloading it
+
+services:
+  oxidized:
+    image: oxidized/oxidized:latest
+    container_name: oxidized
+    restart: unless-stopped
+    # No ports: the panel reaches Oxidized on Docker's network (Oxidized's config needs rest: 0.0.0.0:8888),
+    # and Oxidized's web pages are served by the panel, behind its login.
+    environment:
+      TZ: ${TZ:-UTC}             # time zone for its logs and the dates on new git commits
+    volumes:
+      - ./config:/home/oxidized/.config/oxidized
+    depends_on:
+      panel:
+        condition: service_healthy   # on a new install the panel writes Oxidized's config first
+
+  panel:
+    image: ghcr.io/djfraz/oxidized-panel:${PANEL_VERSION:-latest}   # prebuilt for x86 and ARM
+    build: .                     # only used by `docker compose build` (build from this folder instead)
+    container_name: oxidized-panel
+    restart: unless-stopped
+    ports:                       # remove these two when using Caddy; change the numbers in .env
+      - "${PANEL_HTTP_PORT:-8640}:5000"   # the panel (5000 = port inside the container, don't change)
+      - "${OXWEB_HTTP_PORT:-8641}:8081"   # Oxidized's web pages, behind the panel's login (8081 = inside)
+    environment:
+      PANEL_ADMIN_PASSWORD: ${PANEL_ADMIN_PASSWORD:-}   # first start only: creates the admin user
+      TZ: ${TZ:-UTC}             # times in the panel are shown in this zone
+      OXIDIZED_URL: http://oxidized:8888
+      OXIDIZED_CONTAINER: oxidized
+      PANEL_PUBLIC_PORT: ${PANEL_HTTP_PORT:-8640}   # with Caddy in front: "443"
+      OXWEB_PUBLIC_PORT: ${OXWEB_HTTP_PORT:-8641}   # with Caddy in front: "8443"
+      # PANEL_BEHIND_PROXY: "1"                     # with Caddy in front: uncomment
+    volumes:
+      - ./config:/oxidized                          # Oxidized's config + git repository
+      - ./panel-data:/data                          # panel settings, users, jobs; keep private, never in git
+      - /var/run/docker.sock:/var/run/docker.sock   # restart Oxidized, read its logs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:5000/healthz')"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+
+  caddy:
+    profiles: ["https"]
+    build: ./caddy               # this project's caddy/ folder
+    container_name: oxidized-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"                # the panel
+      - "8443:8443"              # Oxidized's web pages
+    environment:
+      TZ: ${TZ:-UTC}
+      PANEL_DOMAIN: ${PANEL_DOMAIN}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+    volumes:
+      - ./caddy-data:/data       # certificates
+    depends_on:
+      - panel

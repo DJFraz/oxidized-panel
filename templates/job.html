@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block head %}{% if j.status == 'running' %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('jobs') }}">← Job history</a></p>
+<div class="row between">
+  <h1>{{ j.name }} <span class="muted">{{ j.created }}</span></h1>
+  <div class="row">
+    <a class="button" href="{{ url_for('job', jid=j.id, download=1) }}">Download output</a>
+    {% if j.status == 'running' and can('operator') %}
+    <form method="post" action="{{ url_for('job_stop', jid=j.id) }}" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Stop</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <dl class="facts">
+    <dt>Status</dt><dd><b>{{ j.status }}</b>{% if j.status == 'running' %} <span class="muted">(refreshing every 3 s)</span>{% endif %}</dd>
+    <dt>Run by</dt><dd>{{ j.user }}</dd>
+    <dt>Account</dt><dd>{% if j.cred == 'push' %}<span class="badge bad">command account (write)</span>{% else %}backup account (read-only){% endif %}</dd>
+    <dt>Mode</dt><dd>{{ 'one script' if j.mode == 'script' else 'each line separately' }}, {{ j.threads }} at a time, {{ j.timeout }} s timeout{{ ', stop at first error' if j.stop_on_error }}</dd>
+    <dt>Result</dt><dd>{% for s, c in counts|dictsort %}<span class="badge {{ 'good' if s == 'ok' else ('bad' if s in ('error','warning') else '') }}">{{ c }} {{ s }}</span> {% endfor %}</dd>
+    {% if j.finished %}<dt>Finished</dt><dd>{{ j.finished }}</dd>{% endif %}
+    {% if j.backups is not none %}<dt>Backups queued</dt><dd>{{ j.backups|length }}</dd>{% endif %}
+  </dl>
+  <h3>Command</h3>
+  <pre class="config">{{ j.command }}</pre>
+</div>
+
+<div class="page-head results-head">
+  <h2>Results
+    {% if groups is not none %}<span class="muted">· {{ groups|length }} different result{{ 's' if groups|length != 1 }} from {{ j.results|length }} device{{ 's' if j.results|length != 1 }}</span>{% endif %}
+  </h2>
+  <div class="row">
+    <div class="seg" role="tablist" aria-label="How to show results">
+      <a href="{{ url_for('job', jid=j.id, view='grouped') }}" class="{{ 'on' if view == 'grouped' }}" title="Devices with exactly the same output are shown together">Grouped</a>
+      <a href="{{ url_for('job', jid=j.id, view='loose') }}" class="{{ 'on' if view == 'loose' }}" title="Group output that differs only in numbers (uptime, counters, load)">Ignore numbers</a>
+      <a href="{{ url_for('job', jid=j.id, view='devices') }}" class="{{ 'on' if view == 'devices' }}" title="One box per device">Per device</a>
+    </div>
+    {% if groups is not none %}<a class="button small" href="{{ url_for('job', jid=j.id, view=view, download='grouped') }}">Download grouped</a>{% endif %}
+  </div>
+</div>
+<p class="muted small-text"><b>warning</b> = SSH worked but the output contains an error message from the device. Problems are listed first.</p>
+
+{% macro badge(status) %}<span class="badge {{ 'good' if status == 'ok' else ('bad' if status in ('error','warning') else '') }}">{{ status }}</span>{% endmacro %}
+
+{% if groups is not none %}
+  {% for g in groups %}
+  <details class="card group {{ 'problem' if g.status in ('error','warning') }}" {{ 'open' if g.status in ('error','warning') or groups|length == 1 }}>
+    <summary>
+      {{ badge(g.status) }}
+      <b>{{ 'All ' ~ g.devices|length ~ ' devices' if groups|length == 1 and g.devices|length > 1 else (g.devices|length ~ ' device' ~ ('s' if g.devices|length != 1)) }}</b>
+      <span class="muted">{% for d in g.devices[:4] %}{{ d.name }}{{ ', ' if not loop.last }}{% endfor %}{% if g.devices|length > 4 %} and {{ g.devices|length - 4 }} more{% endif %}</span>
+      {% if g.varies %}<span class="badge" title="These devices' output differs only in numbers">numbers vary</span>{% endif %}
+    </summary>
+    {% if g.devices|length > 1 %}
+    <div class="devchips">{% for d in g.devices %}<span class="devchip" title="{{ d.ip }} {{ d.model or '' }}{% if d.ended %} · {{ d.ended }}{% endif %}">{{ d.name }}</span>{% endfor %}</div>
+    {% endif %}
+    {% if g.output %}<pre class="config">{{ g.output }}</pre>
+    {% elif g.status in ('pending', 'running') %}<p class="muted">Waiting for these devices…</p>
+    {% else %}<p class="muted">No output.</p>{% endif %}
+    {% if g.varies %}<p class="muted small-text">Shown: {{ g.devices[0].name }}'s output. The others differ only in numbers; switch to Per device to see each one.</p>{% endif %}
+  </details>
+  {% endfor %}
+{% else %}
+  {% for name, r in j.results.items() %}
+  <details class="card" {{ 'open' if r.status in ('error','warning') or j.results|length == 1 }}>
+    <summary>{{ badge(r.status) }}
+      <b>{{ name }}</b> <span class="muted">{{ r.ip }} {{ r.model or '' }}{% if r.ended %} · {{ r.ended }}{% endif %}</span></summary>
+    {% if r.output %}<pre class="config">{{ r.output }}</pre>{% endif %}
+  </details>
+  {% endfor %}
+{% endif %}
+{% endblock %}

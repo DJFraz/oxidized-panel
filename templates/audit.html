@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Audit log</h1>
+<p class="muted">Logins and every change made through the panel, newest first.</p>
+<input class="filter" placeholder="Filter" oninput="for (const tr of document.querySelectorAll('#audit tbody tr')) tr.style.display = tr.textContent.toLowerCase().includes(this.value.toLowerCase()) ? '' : 'none'">
+<table id="audit">
+  <thead><tr><th>When</th><th>User</th><th>From</th><th>Action</th><th>Detail</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr><td>{{ r.at }}</td><td>{{ r.user }}</td><td>{{ r.ip }}</td><td>{{ r.action }}</td><td><code>{{ r.detail }}</code></td></tr>
+  {% else %}<tr><td colspan="5" class="muted">Nothing yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}

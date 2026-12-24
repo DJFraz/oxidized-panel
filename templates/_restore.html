@@ -1,0 +1,124 @@
+{# Restore instructions. restore_help(kind, name, ip, file): kind "routeros", "edgeos" or none (both, as tabs). #}
+{% macro restore_help(kind=none, name=none, ip=none, file=none) %}
+{% set ip = ip or '<router-ip>' %}
+{% set rfile = (file if kind == 'routeros' and file else 'restore.rsc') %}
+{% set efile = (file if kind == 'edgeos' and file else 'restore.txt') %}
+<div class="restore">
+
+<div class="card warn-card">
+  <b>Read this first.</b> These files are the device's configuration as text, not a one-click backup.
+  <ul>
+    <li><b>Secrets are left out</b> when "Hide secrets in saved configs" is on (the default): user passwords,
+      WireGuard/IPsec keys, PPP secrets, SNMP communities. Put them back after restoring, or the device may refuse
+      logins or tunnels won't come up.</li>
+    <li><b>Same hardware and firmware.</b> Interface names and options depend on the model and version. A RouterOS 7
+      export won't load on RouterOS 6.</li>
+    <li><b>Have a way back in</b> that doesn't depend on the config you're changing: a console cable, MAC-Winbox on
+      the local network, or someone on site.</li>
+  </ul>
+</div>
+
+{% if not kind %}
+<div class="seg tabs" role="tablist">
+  <a href="#" class="on" data-tab="routeros" onclick="return restoreTab(this)">MikroTik RouterOS (.rsc)</a>
+  <a href="#" data-tab="edgeos" onclick="return restoreTab(this)">Ubiquiti EdgeOS (.txt)</a>
+</div>
+{% endif %}
+
+{% if kind != 'edgeos' %}
+<section class="tab" data-tab="routeros">
+  <h2>MikroTik RouterOS</h2>
+  <p class="muted">The file is the output of <code>/export</code>: a script of commands. Lines starting with
+    <code>#</code> are comments and are ignored.</p>
+
+  <h3>1. Get the file onto the router</h3>
+  <ol>
+    <li>{% if name %}On this device's page, click <b>download</b> next to the version you want
+      (<code>{{ rfile }}</code>).{% else %}On the device's page, click <b>download</b> next to the version you want.{% endif %}</li>
+    <li>Upload it: drag it into <b>Files</b> in Winbox/WebFig, or
+      <pre class="cmd">scp "{{ rfile }}" admin@{{ ip }}:restore.rsc</pre></li>
+  </ol>
+
+  <h3>2a. Full restore (replacement router, or a router that's badly broken)</h3>
+  <p>Wipe the router to an empty config and run the file as it boots. <b>The router drops off the network until
+    the file has run</b>, so do this from the console or MAC-Winbox.</p>
+  <ol>
+    <li>Optional but recommended: add <code>:delay 15s</code> as the first line of the file, so interfaces are up
+      before the config applies.</li>
+    <li>Run:
+      <pre class="cmd">/system reset-configuration no-defaults=yes skip-backup=yes run-after-reset=restore.rsc</pre></li>
+    <li>When it's back, check <code>/log print</code> for errors; any line that failed is listed there.</li>
+  </ol>
+
+  <h3>2b. Partial restore (put one section back on a working router)</h3>
+  <ol>
+    <li>Open a terminal and press <b>Ctrl+X</b> to turn on <b>Safe Mode</b>. If you lose the connection, the router
+      undoes everything since.</li>
+    <li>Copy just the section you need from the file (e.g. everything under <code>/ip firewall filter</code>) and
+      paste it into the terminal. Remove existing entries first if they would clash.</li>
+    <li>Check it works, then press <b>Ctrl+X</b> again to keep the changes.</li>
+  </ol>
+  <p class="muted">Importing a whole file onto a router that already has a config
+    (<code>/import file-name=restore.rsc verbose=yes</code>) usually stops at the first entry that already exists.
+    Use 2a for a full restore.</p>
+
+  <h3>3. Afterwards</h3>
+  <ul>
+    <li>Set passwords again: <code>/user set admin password="…"</code>, and the <code>oxidized</code> user's
+      password too (otherwise backups fail).</li>
+    <li>Re-enter WireGuard private keys, IPsec secrets, PPP secrets and RADIUS secrets if the device uses them.</li>
+    <li>Take a native backup as well: <code>/system backup save name=after-restore</code>.</li>
+    <li>Click <b>Back up now</b> in the panel and check the change on the device's page.</li>
+  </ul>
+</section>
+{% endif %}
+
+{% if kind != 'routeros' %}
+<section class="tab" data-tab="edgeos" {{ 'hidden' if not kind }}>
+  <h2>Ubiquiti EdgeOS (EdgeRouter)</h2>
+  <p class="muted">The file is the configuration tree, the same content as <code>/config/config.boot</code>. The
+    web interface's <b>Restore Config</b> only takes its own <code>.tar.gz</code>, so load this one from the command
+    line.</p>
+
+  <h3>1. Prepare and copy the file</h3>
+  <ol>
+    <li>Download the version you want{% if name %} (<code>{{ efile }}</code>){% endif %}.</li>
+    <li>Open it in a text editor and delete anything above the first configuration block (e.g. version
+      information added by the backup), so it starts with a line like <code>firewall {</code> or
+      <code>interfaces {</code>.</li>
+    <li>Put back any secrets that were removed (search the file for "secret", "removed" or "password").</li>
+    <li>Copy it to the router:
+      <pre class="cmd">scp "{{ efile }}" ubnt@{{ ip }}:/tmp/restore.boot</pre></li>
+  </ol>
+
+  <h3>2. Load it, with an automatic undo</h3>
+  <pre class="cmd">configure
+load /tmp/restore.boot
+compare              # shows exactly what will change; check it
+commit-confirm 10    # applies, and undoes it in 10 minutes unless you confirm
+confirm              # run this once you've checked you can still reach the router
+save
+exit</pre>
+  <p class="muted">To put back only part of a config, use <code>merge /tmp/restore.boot</code> instead of
+    <code>load</code>: it adds to the running config instead of replacing it. If <code>compare</code> looks wrong,
+    run <code>discard</code> and <code>exit</code>; nothing has changed yet.</p>
+
+  <h3>3. Afterwards</h3>
+  <ul>
+    <li>Check logins (including the <code>oxidized</code> user) and VPN tunnels.</li>
+    <li>Take a native backup as well: <b>System → Back Up Config</b> in the web interface.</li>
+    <li>Click <b>Back up now</b> in the panel.</li>
+  </ul>
+</section>
+{% endif %}
+
+</div>
+<script>
+function restoreTab(a) {
+  const box = a.closest('.restore');
+  box.querySelectorAll('.tabs a').forEach(x => x.classList.toggle('on', x === a));
+  box.querySelectorAll('section.tab').forEach(s => s.hidden = s.dataset.tab !== a.dataset.tab);
+  return false;
+}
+</script>
+{% endmacro %}

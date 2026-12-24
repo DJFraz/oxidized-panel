@@ -1,0 +1,466 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="page-head">
+  <h1>Devices <span class="muted">({{ nodes|length }})</span></h1>
+  <div class="toolbar">
+    <span class="muted small-text" id="updated"></span>
+    <div class="btn-group">
+      <button type="button" id="refbtn" class="refresh" onclick="cycleRefresh()"
+              title="Click to refresh now and change how often the list updates: Off, 1s, 10s, 30s or Auto (fast while statuses change, slow when quiet)">⟳ <span id="reflabel">Off</span></button>
+      {% if can('operator') %}
+      <details class="menu">
+        <summary>Actions <span class="caret">▾</span></summary>
+        <div class="menu-list">
+          <form method="post" action="{{ url_for('action_next') }}">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="which" value="failed">
+            <button>Back up failed devices now</button>
+          </form>
+          <form method="post" action="{{ url_for('action_next') }}" onsubmit="return confirm('Queue a backup of every device now?')">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="which" value="all">
+            <button>Back up all devices now</button>
+          </form>
+          <hr>
+          <form method="post" action="{{ url_for('action_reload') }}">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button>Re-read device list<small>After devices are added or removed, or names change</small></button>
+          </form>
+        </div>
+      </details>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% if problems %}
+<div class="flash error">Setup check: {{ problems|length }} problem{{ 's' if problems|length > 1 }} with Oxidized's setup
+  stop{{ 's' if problems|length == 1 }} the panel from working fully. <a href="{{ url_for('service') }}">See them on the Service page</a>.</div>
+{% endif %}
+{% if setup %}
+<div class="card getting-started">
+  <h2>Getting started</h2>
+  {% if can('admin') %}
+  <ol class="steps">
+    <li class="{{ 'done' if setup.devices }}"><b>Add your devices</b> on <a href="{{ url_for('source') }}">Source &amp; filters</a>:
+      connect LibreNMS, or type them in under "Extra devices" (<code>name model [group] [ip]</code>).</li>
+    <li class="{{ 'done' if setup.login }}"><b>Set the backup login</b> on <a href="{{ url_for('credentials') }}">Credentials</a>:
+      a read-only account on your devices.</li>
+    <li class="{{ 'done' if setup.panel_source }}"><b>Oxidized takes its device list from this panel.</b>
+      {% if setup.panel_source %}Already set up.{% else %}It uses its own source now: keep it, or
+      <a href="{{ url_for('source') }}">point Oxidized at this panel</a>.{% endif %}</li>
+  </ol>
+  <p class="muted">Oxidized keeps restarting until it has at least one device; that's normal. Once you've added
+    one, it starts by itself within a minute and the device shows up here.</p>
+  {% else %}
+  <p>No devices yet. An admin needs to add them on Source &amp; filters.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="stats" id="stats">
+  {% for st, c in counts|dictsort %}
+  <button class="stat {{ 'good' if st == 'success' else 'bad' }}" data-st="{{ st }}" onclick="setStatus(this.dataset.st)">
+    <b>{{ c }}</b><span>{{ st }}</span></button>
+  {% endfor %}
+  <button class="stat" onclick="setStatus('')"><b>{{ nodes|length }}</b><span>all</span></button>
+</div>
+
+<input id="filter" class="filter" placeholder="Filter by name, IP, model or group, or tag:name" oninput="applyFilter()">
+
+<form method="post" action="{{ url_for('action_next') }}" id="sel">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="which" value="selected">
+  <table id="nodes">
+    <thead><tr>
+      {% if can('operator') %}<th class="cb"><input type="checkbox" id="selall" onclick="toggleAll(this)" title="Select all shown"></th>{% endif %}
+      <th data-sort="name">Name</th><th data-sort="group">Group</th><th data-sort="tags">Tags</th><th data-sort="model">Model</th>
+      <th data-sort="status">Status</th><th data-sort="end">Last run</th><th data-sort="time">Time (s)</th>
+      {% if can('admin') %}<th class="act"></th>{% endif %}</tr></thead>
+    <tbody>
+    {% for n in nodes %}
+    <tr data-status="{{ n._status }}" data-name="{{ n.name }}" data-i="{{ loop.index0 }}">
+      {% if can('operator') %}<td class="cb"><input type="checkbox" name="names" value="{{ n.name }}" onchange="countSel()"></td>{% endif %}
+      <td><a href="{{ url_for('node', full=n._full) }}">{{ n.name }}</a>{% if n.ip and n.ip != n.name %} <span class="muted">{{ n.ip }}</span>{% endif %}</td>
+      <td class="grp">{{ n.group or '' }}</td>
+      <td class="tags">{% for tg in tags.get(n.name, []) %}<button type="button" class="badge tag" data-tag="{{ tg }}" onclick="filterTag(this.dataset.tag)">{{ tg }}</button> {% endfor %}</td>
+      <td class="mdl">{{ n.model }}</td>
+      <td class="st"><span class="badge {{ 'good' if n._status == 'success' else 'bad' }}">{{ n._status }}</span></td>
+      <td class="end">{{ n._end }}</td>
+      <td class="tm">{{ '%.1f'|format(n._time) if n._time is number else '' }}</td>
+      {% if can('admin') %}<td class="act"><button type="button" class="icon" title="Edit settings" onclick="openEditor([this.closest('tr').dataset.name])">✎</button></td>{% endif %}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</form>
+
+{% if can('operator') %}
+<div class="selbar" id="selbar" hidden>
+  <b id="selcount">0 selected</b>
+  <button type="submit" form="sel">Back up</button>
+  <button type="button" onclick="runOnSelected()">Run command</button>
+  {% if can('admin') %}<button type="button" class="primary" onclick="openEditor(selectedNames())">Edit settings</button>{% endif %}
+  <button type="button" class="icon" title="Clear selection" onclick="clearSel()">✕</button>
+</div>
+{% endif %}
+
+{% if can('admin') %}
+<script id="devinfo" type="application/json">{{ devinfo|tojson }}</script>
+<dialog id="editor" class="modal">
+  <form method="post" action="{{ url_for('devices_settings') }}" id="edform" onsubmit="return submitEditor()">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <header>
+      <div>
+        <h2 id="edtitle">Edit settings</h2>
+        <p class="muted" id="edsub"></p>
+      </div>
+      <button type="button" class="icon" onclick="closeEditor()" title="Close">✕</button>
+    </header>
+    <div class="body">
+      <section>
+        <h3>Identity</h3>
+        <div class="grid2">
+          <label class="fld" data-f="name" id="namefld">Name <input name="name" maxlength="100" autocomplete="off"></label>
+          <label class="fld" data-f="group">Group <input name="group" autocomplete="off"></label>
+          <label class="fld" data-f="model">Model <input name="model" autocomplete="off" placeholder="e.g. routeros"></label>
+        </div>
+      </section>
+      <section>
+        <h3>Tags</h3>
+        <div class="chips" id="chips"></div>
+        <input id="tagin" placeholder="Add a tag and press Enter" autocomplete="off">
+        <p class="muted help" id="taghelp"></p>
+      </section>
+      <section>
+        <h3>Login</h3>
+        <div class="grid2">
+          <label class="fld" data-f="username">Username <input name="username" autocomplete="off"></label>
+          <label class="fld secret" data-f="password">Password <input type="password" name="password" autocomplete="new-password"></label>
+          <label class="fld" data-f="ssh_port">SSH port <input name="ssh_port" inputmode="numeric" autocomplete="off"></label>
+          <label class="fld secret" data-f="enable">Enable secret <input type="password" name="enable" autocomplete="new-password"></label>
+          <label class="fld wide" data-f="ssh_proxy">Jump host <input name="ssh_proxy" placeholder="user@host" autocomplete="off"></label>
+        </div>
+        <p class="muted help">Blank means the device uses the normal group, model or default login (Credentials page).</p>
+      </section>
+    </div>
+    <footer>
+      <span class="muted" id="edcount">No changes</span>
+      <div class="row">
+        <button type="button" onclick="closeEditor()">Cancel</button>
+        <button class="primary" id="edsave" disabled>Save</button>
+      </div>
+    </footer>
+    <div id="edhidden"></div>
+  </form>
+</dialog>
+{% endif %}
+
+<script>
+/* ---------- filter, selection */
+let statusFilter = '';
+function setStatus(s) { statusFilter = s; applyFilter(); }
+function filterTag(t) { document.getElementById('filter').value = 'tag:' + t; applyFilter(); }
+function applyFilter() {
+  const raw = document.getElementById('filter').value.toLowerCase().trim();
+  const tag = raw.startsWith('tag:') ? raw.slice(4) : null, q = tag === null ? raw : '';
+  for (const tr of document.querySelectorAll('#nodes tbody tr')) {
+    const tags = Array.from(tr.querySelectorAll('.tag'), b => b.textContent);
+    const ok = (tag === null || tags.includes(tag)) && (!q || tr.textContent.toLowerCase().includes(q))
+      && (!statusFilter || tr.dataset.status === statusFilter);
+    tr.style.display = ok ? '' : 'none';
+  }
+}
+function boxes() { return document.querySelectorAll('#nodes tbody input[type=checkbox]'); }
+function selectedNames() { return Array.from(boxes()).filter(b => b.checked).map(b => b.value); }
+function toggleAll(box) {
+  for (const tr of document.querySelectorAll('#nodes tbody tr'))
+    if (tr.style.display !== 'none') { const b = tr.querySelector('input[type=checkbox]'); if (b) b.checked = box.checked; }
+  countSel();
+}
+function clearSel() { for (const b of boxes()) b.checked = false; const a = document.getElementById('selall'); if (a) a.checked = false; countSel(); }
+function countSel() {
+  const n = selectedNames().length, bar = document.getElementById('selbar');
+  if (!bar) return;
+  document.getElementById('selcount').textContent = n + ' selected';
+  bar.hidden = n === 0;
+}
+function runOnSelected() {
+  const p = new URLSearchParams();
+  for (const n of selectedNames()) p.append('names', n);
+  location.href = '{{ url_for('commands') }}?' + p.toString();
+}
+
+/* ---------- refresh: update the status columns in place; filter and ticked devices stay */
+function rowsByName() { const m = {}; for (const tr of document.querySelectorAll('#nodes tbody tr')) m[tr.dataset.name] = tr; return m; }
+function esc(s) {   // safe in text and in quoted attributes
+  return String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
+}
+function renderStats() {
+  const counts = {}; let total = 0;
+  for (const tr of document.querySelectorAll('#nodes tbody tr')) { counts[tr.dataset.status] = (counts[tr.dataset.status] || 0) + 1; total++; }
+  let h = '';
+  for (const s of Object.keys(counts).sort())
+    h += `<button class="stat ${s === 'success' ? 'good' : 'bad'}" data-st="${esc(s)}" onclick="setStatus(this.dataset.st)"><b>${counts[s]}</b><span>${esc(s)}</span></button>`;
+  document.getElementById('stats').innerHTML = h + `<button class="stat" onclick="setStatus('')"><b>${total}</b><span>all</span></button>`;
+}
+function saveView() {
+  sessionStorage.setItem('devView', JSON.stringify({f: document.getElementById('filter').value, s: statusFilter, sel: selectedNames()}));
+}
+async function refresh() {
+  const el = document.getElementById('updated');
+  let data;
+  try {
+    const r = await fetch('{{ url_for('nodes_status') }}', {headers: {'Accept': 'application/json'}});
+    if (r.redirected || !r.ok) throw new Error(r.ok ? 'logged out' : (await r.json()).error || r.status);
+    data = await r.json();
+  } catch (e) { el.textContent = 'Refresh failed: ' + e.message; return; }
+  const rows = rowsByName(), names = data.map(n => n.name);
+  if (names.length !== Object.keys(rows).length || names.some(n => !rows[n])) { saveView(); location.reload(); return; }
+  for (const n of data) {
+    const tr = rows[n.name];
+    tr.dataset.status = n.status;
+    tr.querySelector('.st').innerHTML = `<span class="badge ${n.status === 'success' ? 'good' : 'bad'}">${esc(n.status)}</span>`;
+    tr.querySelector('.end').textContent = n.end || '';
+    tr.querySelector('.tm').textContent = n.time === '' ? '' : Number(n.time).toFixed(1);
+  }
+  renderStats(); applyFilter(); applySort();
+  el.textContent = 'Updated ' + new Date().toLocaleTimeString();
+  el.classList.remove('flash-upd'); void el.offsetWidth; el.classList.add('flash-upd');
+}
+/* Sorting: click a column header for ascending, again for descending, a third time for the default order
+   (problems first, then by name). Blank values always go last. Remembered in this browser. */
+let sortKey = null, sortDir = 1;
+const STATUS_RANK = {no_connection: 0, fail: 1, timeout: 1, never: 2, success: 3};
+function sortValue(tr, k) {
+  switch (k) {
+    case 'name': return tr.dataset.name;
+    case 'group': return tr.querySelector('.grp').textContent.trim();
+    case 'tags': return Array.from(tr.querySelectorAll('.tags .tag'), b => b.textContent).join(' ');
+    case 'model': return tr.querySelector('.mdl').textContent.trim();
+    case 'status': { const s = tr.dataset.status; return s in STATUS_RANK ? STATUS_RANK[s] + ' ' + s : '1 ' + s; }
+    case 'end': return tr.querySelector('.end').textContent.trim();
+    case 'time': { const v = tr.querySelector('.tm').textContent.trim(); return v === '' ? '' : Number(v); }
+  }
+  return '';
+}
+const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
+function applySort() {
+  const tbody = document.querySelector('#nodes tbody');
+  const rows = Array.from(tbody.rows);
+  rows.sort((a, b) => {
+    if (!sortKey) return a.dataset.i - b.dataset.i;
+    const x = sortValue(a, sortKey), y = sortValue(b, sortKey);
+    if (x === '' || y === '') return x === y ? a.dataset.i - b.dataset.i : (x === '' ? 1 : -1);
+    const c = (typeof x === 'number' && typeof y === 'number') ? x - y : collator.compare(String(x), String(y));
+    return c ? c * sortDir : a.dataset.i - b.dataset.i;
+  });
+  for (const tr of rows) tbody.appendChild(tr);
+  document.querySelectorAll('#nodes th[data-sort]').forEach(th => {
+    if (th.dataset.sort === sortKey) th.setAttribute('aria-sort', sortDir > 0 ? 'ascending' : 'descending');
+    else th.removeAttribute('aria-sort');
+  });
+}
+function clickSort(k) {
+  if (sortKey !== k) { sortKey = k; sortDir = 1; }
+  else if (sortDir > 0) sortDir = -1;
+  else sortKey = null;
+  localStorage.setItem('devSort', JSON.stringify({k: sortKey, d: sortDir}));
+  applySort();
+}
+/* One button: each click refreshes now and moves to the next interval. "Auto" checks every 5 s while statuses
+   are changing and backs off to 60 s when nothing changes. Paused while the tab is hidden. */
+const MODES = ['off', '1', '10', '30', 'auto'];
+let refMode = localStorage.getItem('devRefresh') || 'off', refTimer = null, busy = false, autoDelay = 5000;
+function statusSnapshot() { return Array.from(document.querySelectorAll('#nodes tbody tr'), tr => tr.dataset.status + tr.querySelector('.end').textContent).join('|'); }
+async function tick() {
+  if (!document.hidden && !busy) {
+    busy = true;
+    const before = statusSnapshot();
+    try { await refresh(); } finally { busy = false; }
+    autoDelay = statusSnapshot() !== before ? 5000 : Math.min(autoDelay * 2, 60000);
+  }
+  schedule();
+}
+function schedule() {
+  clearTimeout(refTimer);
+  if (refMode === 'off') return;
+  refTimer = setTimeout(tick, refMode === 'auto' ? autoDelay : Number(refMode) * 1000);
+}
+function showMode() {
+  document.getElementById('reflabel').textContent = refMode === 'off' ? 'Off' : refMode === 'auto' ? 'Auto' : refMode + 's';
+  document.getElementById('refbtn').classList.toggle('on', refMode !== 'off');
+}
+function cycleRefresh() {
+  refMode = MODES[(MODES.indexOf(refMode) + 1) % MODES.length];
+  localStorage.setItem('devRefresh', refMode);
+  autoDelay = 5000; showMode();
+  clearTimeout(refTimer); tick();          // refresh now, then on the new interval
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && refMode !== 'off') { clearTimeout(refTimer); tick(); } });
+
+/* ---------- Edit settings window (one device or many) */
+const INFO = JSON.parse((document.getElementById('devinfo') || {}).textContent || '{}');
+let edNames = [], edOrig = {}, edTags = {};   // edTags: tag -> {state: 'keep'|'add'|'remove', count, derivedCount}
+function common(vals) { return vals.every(v => v === vals[0]) ? vals[0] : null; }
+function openEditor(names) {
+  if (!names.length) return;
+  edNames = names;
+  const multi = names.length > 1, infos = names.map(n => INFO[n] || {ov: {}, tags: [], typed: []});
+  document.getElementById('edtitle').textContent = multi ? `Edit ${names.length} devices` : names[0];
+  document.getElementById('edsub').textContent = multi
+    ? names.slice(0, 4).join(', ') + (names.length > 4 ? ` and ${names.length - 4} more` : '') + '. Only the fields you change are saved; the rest stay as they are on each device.'
+    : 'Settings for this device only. Blank fields use the normal value.';
+  document.getElementById('namefld').hidden = multi;
+  edOrig = {};
+  for (const fld of document.querySelectorAll('#editor .fld')) {
+    const f = fld.dataset.f, input = fld.querySelector('input');
+    fld.classList.remove('changed', 'cleared');
+    input.value = '';
+    if (fld.classList.contains('secret')) {
+      const has = infos.map(i => !!i['has_' + f]), c = common(has);
+      input.placeholder = c === true ? '•••••• set (type to replace)' : c === false ? 'not set' : 'set on some devices';
+      edOrig[f] = '';
+      setClearBtn(fld, has.some(Boolean));
+    } else {
+      const vals = infos.map(i => String(i.ov[f] == null ? '' : i.ov[f])), c = common(vals);
+      edOrig[f] = c === null ? '' : c;
+      input.value = c === null ? '' : c;
+      const inherited = f === 'group' || f === 'model' ? common(infos.map(i => i[f])) : null;
+      input.placeholder = c === null ? 'different on each device' : (inherited ? `${inherited} (normal)` : (f === 'name' ? 'LibreNMS display name' : ''));
+      setClearBtn(fld, false);
+    }
+  }
+  edTags = {};
+  for (const i of infos) {
+    for (const t of i.typed) { edTags[t] = edTags[t] || {state: 'keep', count: 0, derivedCount: 0}; edTags[t].count++; }
+    for (const t of i.tags) if (!i.typed.includes(t)) { edTags[t] = edTags[t] || {state: 'keep', count: 0, derivedCount: 0}; edTags[t].derivedCount++; }
+  }
+  document.getElementById('taghelp').textContent = multi
+    ? 'Click × to remove a tag from every selected device; new tags are added to all of them. Grey tags come from tag rules or LibreNMS groups (Source & filters).'
+    : 'Click × to remove a tag. Grey tags come from tag rules or LibreNMS groups (Source & filters).';
+  document.getElementById('tagin').value = '';
+  renderChips(); updateCount();
+  document.getElementById('editor').showModal();
+  (multi ? document.getElementById('tagin') : document.querySelector('#editor input[name=name]')).focus();
+}
+function closeEditor() { document.getElementById('editor').close(); }
+function renderChips() {
+  const n = edNames.length, box = document.getElementById('chips');
+  box.innerHTML = '';
+  const order = Object.keys(edTags).sort();
+  if (!order.length) box.innerHTML = '<span class="muted">No tags yet.</span>';
+  for (const t of order) {
+    const x = edTags[t], chip = document.createElement('span');
+    const derivedOnly = x.count === 0 && x.state !== 'add';
+    chip.className = 'chip' + (derivedOnly ? ' derived' : '') + (x.state === 'add' ? ' add' : '') + (x.state === 'remove' ? ' remove' : '');
+    const cnt = n > 1 && x.state !== 'add' ? ` <small>${x.count || x.derivedCount}/${n}</small>` : '';
+    chip.innerHTML = esc(t) + cnt;
+    if (derivedOnly) chip.title = 'From a tag rule or LibreNMS group';
+    else {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'x';
+      b.textContent = x.state === 'remove' ? '↺' : '×';
+      b.title = x.state === 'remove' ? 'Keep this tag' : (x.state === 'add' ? 'Don\'t add' : 'Remove');
+      b.onclick = () => {
+        if (x.state === 'add') { if (x.count) x.state = 'keep'; else delete edTags[t]; }
+        else x.state = x.state === 'remove' ? 'keep' : 'remove';
+        renderChips(); updateCount();
+      };
+      chip.appendChild(b);
+    }
+    box.appendChild(chip);
+  }
+}
+function addTagsFromInput() {
+  const inp = document.getElementById('tagin');
+  for (let t of inp.value.split(/[,\s]+/)) {
+    t = t.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60);
+    if (!t) continue;
+    const x = edTags[t];
+    if (!x) edTags[t] = {state: 'add', count: 0, derivedCount: 0};
+    else if (x.state === 'remove') x.state = 'keep';
+    else if (x.count < edNames.length) x.state = 'add';    // on some devices only: add to the rest
+  }
+  inp.value = ''; renderChips(); updateCount();
+}
+function setClearBtn(fld, show) {
+  let b = fld.querySelector('.clr');
+  if (!b) {
+    b = document.createElement('button'); b.type = 'button'; b.className = 'clr';
+    b.onclick = (e) => {
+      e.preventDefault();
+      const input = fld.querySelector('input');
+      if (fld.classList.contains('cleared')) { fld.classList.remove('cleared', 'changed'); input.disabled = false; }
+      else { input.value = ''; input.disabled = true; fld.classList.add('cleared', 'changed'); }
+      b.textContent = fld.classList.contains('cleared') ? 'Undo' : 'Remove';
+      updateCount();
+    };
+    fld.appendChild(b);
+  }
+  b.textContent = 'Remove'; b.hidden = !show;
+  fld.querySelector('input').disabled = false;
+}
+function fieldChanged(fld) {
+  const f = fld.dataset.f, v = fld.querySelector('input').value.trim();
+  if (fld.classList.contains('cleared')) return true;
+  return fld.classList.contains('secret') ? v !== '' : v !== edOrig[f];
+}
+function updateCount() {
+  let n = 0;
+  for (const fld of document.querySelectorAll('#editor .fld')) {
+    if (fld.hidden) continue;
+    const ch = fieldChanged(fld);
+    fld.classList.toggle('changed', ch);
+    if (ch) n++;
+  }
+  const tagCh = Object.values(edTags).filter(x => x.state !== 'keep').length;
+  const parts = [];
+  if (n) parts.push(n + (n === 1 ? ' field' : ' fields'));
+  if (tagCh) parts.push(tagCh + (tagCh === 1 ? ' tag' : ' tags'));
+  document.getElementById('edcount').textContent = parts.length ? 'Will save: ' + parts.join(' and ') : 'No changes';
+  document.getElementById('edsave').disabled = !parts.length;
+}
+function submitEditor() {
+  addTagsFromInput();
+  const box = document.getElementById('edhidden');
+  box.innerHTML = '';
+  const add = (k, v) => { const i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = v; box.appendChild(i); };
+  for (const n of edNames) add('names', n);
+  for (const fld of document.querySelectorAll('#editor .fld')) {
+    const input = fld.querySelector('input');
+    if (!fld.hidden && fieldChanged(fld)) { add('changed', fld.dataset.f); if (input.disabled) add(fld.dataset.f, ''); }
+    else input.disabled = true;               // unchanged fields are not sent at all
+  }
+  add('tags_add', Object.keys(edTags).filter(t => edTags[t].state === 'add').join(','));
+  add('tags_remove', Object.keys(edTags).filter(t => edTags[t].state === 'remove').join(','));
+  saveView();
+  return true;
+}
+const ed = document.getElementById('editor');
+if (ed) {
+  ed.addEventListener('input', (e) => { if (e.target.id !== 'tagin') updateCount(); });
+  document.getElementById('tagin').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTagsFromInput(); }
+  });
+  ed.addEventListener('click', (e) => { if (e.target === ed) closeEditor(); });   // click outside closes
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const v = JSON.parse(sessionStorage.getItem('devView') || 'null');
+  if (v) {
+    sessionStorage.removeItem('devView');
+    document.getElementById('filter').value = v.f; statusFilter = v.s;
+    for (const b of boxes()) b.checked = v.sel.includes(b.value);
+    applyFilter();
+  }
+  countSel();
+  document.querySelectorAll('#nodes th[data-sort]').forEach(th => {
+    th.tabIndex = 0; th.title = 'Sort by ' + th.textContent.trim().toLowerCase();
+    th.addEventListener('click', () => clickSort(th.dataset.sort));
+    th.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); clickSort(th.dataset.sort); } });
+  });
+  try { const s = JSON.parse(localStorage.getItem('devSort') || 'null'); if (s && s.k) { sortKey = s.k; sortDir = s.d < 0 ? -1 : 1; } } catch (e) {}
+  if (sortKey) applySort();
+  if (!MODES.includes(refMode)) refMode = 'off';
+  showMode(); schedule();
+});
+</script>
+{% endblock %}

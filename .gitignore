@@ -1,0 +1,11 @@
+# secrets and runtime data
+.env
+caddy.env
+panel-data/
+caddy-data/
+config/
+# your own deployment notes
+local/
+__pycache__/
+*.pyc
+docker-compose.yml

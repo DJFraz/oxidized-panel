@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Job history</h1>
+<p class="muted">Runs from the Run commands page. Backups aren't listed here: see the Last run and Status columns on
+<a href="{{ url_for('dashboard') }}">Devices</a>, and saved changes on <a href="{{ url_for('changes') }}">Changes</a>.</p>
+{% if jobs %}
+<table>
+  <thead><tr><th>Started</th><th>Name</th><th>By</th><th>Account</th><th>Devices</th><th>Result</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for j in jobs %}
+  <tr>
+    <td><a href="{{ url_for('job', jid=j.id) }}">{{ j.created }}</a></td>
+    <td>{{ j.name }}</td><td>{{ j.user }}</td>
+    <td>{% if j.cred == 'push' %}<span class="badge bad">write</span>{% else %}read-only{% endif %}</td>
+    <td>{{ j.targets }}</td>
+    <td>{% for s, c in j.counts|dictsort %}<span class="badge {{ 'good' if s == 'ok' else ('bad' if s in ('error','warning') else '') }}">{{ c }} {{ s }}</span> {% endfor %}</td>
+    <td>{{ j.status }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">No command runs yet.</p>{% endif %}
+{% endblock %}

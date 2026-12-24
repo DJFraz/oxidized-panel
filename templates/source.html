@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Source &amp; filters</h1>
+<p class="muted">The panel reads LibreNMS's Oxidized device list, applies the rules below, and hands the result to
+Oxidized. You pick what gets backed up here, with no LibreNMS settings to change.</p>
+
+<div class="card">
+  <h2>1. Oxidized's node source</h2>
+  {% if using_panel %}
+    <p><span class="badge good">in use</span> Oxidized takes its node list from this panel.</p>
+    <form method="post" action="{{ url_for('source_point') }}" class="inline"
+          onsubmit="return confirm('Switch Oxidized back to its previous source and restart it?')">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="target" value="previous">
+      <button>Go back to the previous source</button>
+    </form>
+  {% else %}
+    <p><span class="badge bad">not in use</span> Oxidized currently reads <code>{{ src_url or 'something else' }}</code>,
+      so these rules have no effect yet.</p>
+    <form method="post" action="{{ url_for('source_point') }}" class="inline"
+          onsubmit="return confirm('Point Oxidized at this panel and restart it? Its current source is saved so you can switch back.')">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="target" value="panel">
+      {% set has_devices = (st.librenms_url and st.librenms_token) or st.extra_devices %}
+      <button class="primary" {{ 'disabled' if not has_devices }}>Point Oxidized at this panel</button>
+    </form>
+    {% if not has_devices %}<p class="muted">First set up a LibreNMS connection, or list devices under "Extra
+      devices", below.</p>{% endif %}
+  {% endif %}
+  <details>
+    <summary>Source URL and token</summary>
+    <p>Oxidized calls <code>{{ panel_url }}</code> with the header <code>X-Auth-Token</code>. If LibreNMS can't be
+    reached, the panel serves the last good list instead of an empty one. The list includes each device's resolved
+    login (so per-device settings work), so keep the token secret.</p>
+    <form method="post" class="inline" onsubmit="return confirm('Make a new source token? Oxidized will need re-pointing.')">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form" value="regen_token">
+      <button class="small">Make a new source token</button>
+    </form>
+  </details>
+</div>
+
+<div class="card">
+  <h2>2. LibreNMS connection</h2>
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form" value="librenms">
+    <label>LibreNMS URL <input name="librenms_url" value="{{ st.librenms_url }}" placeholder="https://librenms.example.com"></label>
+    <label>API token {% if st.librenms_token %}<span class="muted">(set; leave blank to keep)</span>{% endif %}
+      <input type="password" name="librenms_token" autocomplete="off"></label>
+    <label class="check"><input type="checkbox" name="verify_tls" value="1" {{ 'checked' if st.librenms_verify_tls }}> Verify TLS certificate</label>
+    <button>Save connection</button>
+  </form>
+</div>
+
+{% if error %}<div class="flash error">LibreNMS: {{ error }}</div>{% endif %}
+
+<form method="post" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form" value="rules">
+  <h2>3. What to back up</h2>
+
+  <h3>Only these LibreNMS device groups</h3>
+  <p class="muted">Tick none to allow every device. Ticked = back up only devices in at least one of them.</p>
+  <div class="checks">
+    {% for g in groups %}
+      <label class="check"><input type="checkbox" name="include_groups" value="{{ g }}" {{ 'checked' if g in st.rules.include_groups }}> {{ g }}</label>
+    {% else %}
+      {% for g in st.rules.include_groups %}
+        <label class="check"><input type="checkbox" name="include_groups" value="{{ g }}" checked> {{ g }}</label>
+      {% endfor %}
+      {% if not st.rules.include_groups %}<span class="muted">No groups loaded from LibreNMS.</span>{% endif %}
+    {% endfor %}
+  </div>
+
+  <h3>Name devices by</h3>
+  <label class="check"><input type="radio" name="name_by" value="display" {{ 'checked' if st.rules.name_by not in ('sysname', 'hostname') }}>
+    LibreNMS display name, the name you see in LibreNMS (falls back to sysName, then the IP)</label>
+  <label class="check"><input type="radio" name="name_by" value="sysname" {{ 'checked' if st.rules.name_by == 'sysname' }}>
+    sysName, the name set on the device itself</label>
+  <label class="check"><input type="radio" name="name_by" value="hostname" {{ 'checked' if st.rules.name_by == 'hostname' }}>
+    LibreNMS hostname (the IP, for most devices)</label>
+  <p class="muted help">Whichever you pick, Oxidized still connects by IP.</p>
+  <p class="muted help">A name set on a device's own page wins over both. Duplicate or blank sysNames keep the IP. Changing this starts new config files under the new
+    names; the old files and their history stay in git. Click "Save and apply to Oxidized" for it to take effect.</p>
+
+  <h3>Never these models / OS</h3>
+  <div class="checks">
+    {% for o in os_seen %}
+      <label class="check"><input type="checkbox" name="exclude_os" value="{{ o }}" {{ 'checked' if o in st.rules.exclude_os }}> {{ o }}</label>
+    {% else %}<span class="muted">Nothing loaded from LibreNMS yet.</span>{% endfor %}
+  </div>
+
+  <h3>Never these devices</h3>
+  <p class="muted">One per line: the LibreNMS hostname/IP or the device's sysName.</p>
+  <textarea name="exclude_hosts" rows="4">{{ st.rules.exclude_hosts|join('\n') }}</textarea>
+
+  <h3>Oxidized group rules (for per-group credentials or SSH port)</h3>
+  <p class="muted">One rule per line: <code>field regex group</code>. Fields: {{ fields|join(', ') }}.
+    The first match wins; unmatched devices keep LibreNMS's group. Example: <code>hardware CRS\d switches</code></p>
+  <textarea name="group_rules" rows="4" class="mono">{{ rules_text }}</textarea>
+
+  <h3>Tags (for running commands on sets of devices)</h3>
+  <p class="muted">A device can have many tags. One rule per line: <code>field regex tag</code>, same fields as group
+    rules; <b>every</b> matching rule adds its tag. Example: <code>display ^North north-site</code>,
+    <code>hardware ^CCR core</code>. Tags can also be typed on a device's own page.</p>
+  <textarea name="tag_rules" rows="4" class="mono">{{ tag_text }}</textarea>
+  <label class="check"><input type="checkbox" name="lnms_group_tags" value="1" {{ 'checked' if st.rules.lnms_group_tags }}>
+    Also tag each device with its LibreNMS device groups (e.g. <code>network-devices</code>)</label>
+
+  <h3>Extra devices (not in LibreNMS)</h3>
+  <p class="muted">One per line: <code>name model [group] [ip]</code>, e.g. <code>shop-switch routeros switches 10.1.2.3</code>.
+    Always backed up unless listed under "Never these devices".</p>
+  <textarea name="extra_devices" rows="3" class="mono">{{ extra_text }}</textarea>
+
+  <div class="row">
+    <button>Save and preview</button>
+    <button class="primary" name="apply" value="1">Save and apply to Oxidized</button>
+  </div>
+</form>
+
+{% if preview %}
+<h2>Preview: {{ included }} backed up, {{ preview|length - included }} skipped</h2>
+<input id="filter" class="filter" placeholder="Filter" oninput="for (const tr of document.querySelectorAll('#prev tbody tr')) tr.style.display = tr.textContent.toLowerCase().includes(this.value.toLowerCase()) ? '' : 'none'">
+<table id="prev">
+  <thead><tr><th>Device</th><th>Hostname / IP</th><th>OS</th><th>Hardware</th><th>Group</th><th>Tags</th><th>Result</th></tr></thead>
+  <tbody>
+  {% for r in preview %}
+  <tr class="{{ 'dim' if r.excluded }}">
+    <td><b>{{ r.facts.name }}</b>{% if r.facts.sysname and r.facts.sysname != r.facts.name %} <span class="muted">{{ r.facts.sysname }}</span>{% endif %}{% if r.facts.origin == 'manual' %} <span class="badge">extra</span>{% endif %}{% if r.override %} <span class="badge">own settings</span>{% endif %}{% if r.custom %} <span class="badge">custom name</span>{% endif %}{% if r.name_clash %} <span class="badge bad" title="Another device has this name">name clash</span>{% endif %}</td>
+    <td>{{ r.facts.hostname }}</td><td>{{ r.facts.os }}</td>
+    <td>{{ r.facts.hardware }}</td><td>{{ r.node.group }}</td>
+    <td>{% for tg in r.facts.tags %}<span class="badge">{{ tg }}</span> {% endfor %}</td>
+    <td>{% if r.excluded %}<span class="badge bad">skip</span> {{ r.excluded }}{% else %}<span class="badge good">back up</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

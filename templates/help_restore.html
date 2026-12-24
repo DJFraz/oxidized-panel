@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% from "_restore.html" import restore_help %}
+{% block title %}Restoring configs · Oxidized Panel{% endblock %}
+{% block body %}
+<h1>Restoring a config to a device</h1>
+<p class="muted">How to put a saved config back on a router. Each device's page has a <b>How to restore</b> button
+with these steps for that device, its address already filled in.</p>
+{{ restore_help() }}
+{% endblock %}

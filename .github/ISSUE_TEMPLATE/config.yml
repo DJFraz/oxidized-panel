@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/DJFraz/oxidized-panel/security/advisories/new
+    about: Please don't open a public issue for security problems.
+  - name: Oxidized itself (models, device support)
+    url: https://github.com/ytti/oxidized/issues
+    about: Problems backing up a particular device type usually belong to Oxidized.

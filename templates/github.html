@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}GitHub backup · Oxidized Panel{% endblock %}
+{% block body %}
+<h1>GitHub backup</h1>
+<p class="muted">Copies the config history to a git server over SSH: GitHub, GitLab, Gitea or anything else that
+takes a deploy key.</p>
+
+{% if err %}<div class="flash error">{{ err }}</div>{% endif %}
+
+<div class="card">
+  <h2>Status</h2>
+  <dl class="facts">
+    <dt>Automatic push</dt>
+    <dd>{% if on %}<span class="badge good">on</span> to <code>{{ remote }}</code>,
+          {{ 'by the panel, with file extensions' if mode == 'panel' else "by Oxidized's own hook, plain file names" }}
+        {% else %}<span class="badge bad">off</span>{% endif %}
+      {% if stray_hook %}<br><span class="badge bad">Oxidized's own GitHub hook is also set</span> Saving below
+        removes it, so the two don't push different histories.{% endif %}</dd>
+    {% if sync.newest %}
+    <dt>On the server</dt>
+    <dd>{% if sync.up_to_date %}<span class="badge good">everything up to date</span>
+        {% elif sync.up_to_date is none %}<span class="badge">not tracked</span> Oxidized's hook pushes by itself
+        {% elif on %}<span class="badge bad">not yet</span> pushed within a minute
+        {% else %}<span class="badge bad">not pushed</span>{% endif %}
+      <span class="muted">· newest config change {{ sync.newest }}</span></dd>
+    {% endif %}
+    <dt>Deploy key</dt><dd>{{ 'made' if pubkey else 'not made yet' }}</dd>
+    <dt>Local repositories</dt>
+    <dd>{{ repo_names|join(', ') or 'none yet' }}
+      {% if repo_names|length > 1 %}<span class="badge bad">several</span>
+        Set <code>single_repo: true</code> under <code>output.git</code> so one remote can hold everything.{% endif %}</dd>
+  </dl>
+</div>
+
+<div class="card warn-card">
+  <b>Make the repository private.</b> Even with secrets hidden, configs contain names in comments, public IPs,
+  routing and firewall rules. Limit who has access and require two-factor sign-in.
+</div>
+
+<div class="card">
+  <h2>1. Deploy key</h2>
+  {% if pubkey %}
+    <p>Add this key to the repository with write access. On GitHub: <b>Settings → Deploy keys → Add deploy key</b>,
+      tick <b>Allow write access</b>. It works only for that repository.</p>
+    <textarea readonly rows="3" class="mono" id="pub">{{ pubkey }}</textarea>
+    <div class="row">
+      <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('pub').value); this.textContent='Copied'">Copy key</button>
+      <form method="post" class="inline" onsubmit="return confirm('Replace the key? The old one stops working, so you must add the new one to the repository.')">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="genkey">
+        <button class="danger">Make a new key</button>
+      </form>
+    </div>
+  {% else %}
+    <form method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="genkey">
+      <button class="primary">Make a deploy key</button>
+    </form>
+  {% endif %}
+</div>
+
+<form method="post" class="card" id="ghform">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2>2. Repository and push method</h2>
+  <label>SSH address of the repository
+    <input name="remote" value="{{ remote }}" placeholder="git@github.com:your-org/network-configs.git" class="mono"></label>
+  <p class="help">Create it <b>empty</b>: no README, .gitignore or licence.</p>
+
+  <div class="choice">
+    <label class="opt"><input type="radio" name="mode" value="panel" {{ 'checked' if mode == 'panel' }}>
+      <span><b>The panel pushes</b> (recommended)<br>
+      <span class="muted">Files get an extension by device model, e.g. <code>core-1.rsc</code>, so GitHub and editors
+        highlight them. Oxidized's own repository keeps plain names. Pushes within a minute of a change.</span></span></label>
+    <label class="opt"><input type="radio" name="mode" value="oxidized" {{ 'checked' if mode == 'oxidized' }}>
+      <span><b>Oxidized pushes</b> (its built-in <code>githubrepo</code> hook)<br>
+      <span class="muted">Oxidized's repository as it is, plain file names (<code>core-1</code>), pushed right after
+        each backup. Saving restarts Oxidized.</span></span></label>
+  </div>
+
+  <fieldset id="extbox" class="ext" {{ 'hidden' if mode != 'panel' }}>
+    <legend>File extensions</legend>
+    <div class="grid2">
+      <label>Model = extension, one per line
+        <textarea name="ext_table" rows="7" class="mono" spellcheck="false">{{ ext_text }}</textarea></label>
+      <div>
+        <label>Other models <input name="ext_default" value="{{ ext_default }}" class="mono" placeholder="(none)"></label>
+        <p class="help">Model names are Oxidized's (<code>routeros</code>, <code>junos</code>, <code>ios</code>…). Leave a
+          value empty for no extension. Changing these renames files in the whole history, so the server then
+          needs "Replace what's on the server" once.</p>
+      </div>
+    </div>
+  </fieldset>
+
+  <div class="row">
+    <button name="action" value="test">Test connection</button>
+    <button name="action" value="save" class="primary">{{ 'Save' if on else 'Turn on automatic push' }}</button>
+    <button name="action" value="push">Push everything now</button>
+  </div>
+  <p class="muted">"Push everything now" sends the full history once; after that, pushes happen by themselves.</p>
+
+  <details class="danger-zone">
+    <summary>The server's history doesn't match</summary>
+    <p>If a push is rejected because the repository has commits this history doesn't (a README made with it, or the
+      method or extensions changed), you can overwrite the server with this history. Anything on the server that
+      isn't in Oxidized's history is lost.</p>
+    <button name="action" value="replace" class="danger"
+      onclick="return confirm('Overwrite the repository on the server with this history? Commits that exist only on the server are lost.')">Replace what's on the server</button>
+  </details>
+</form>
+
+{% if on or ox_hook %}
+<form method="post" class="card" onsubmit="return confirm('Stop pushing? Nothing already on the server is deleted.')">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="disable">
+  <h2>Turn off</h2>
+  <button class="danger">Turn off automatic push</button>
+</form>
+{% endif %}
+
+{% if last %}
+<h2>Last push{{ ' (automatic)' if last.auto }}{{ ' (replace)' if last.how == 'replace' }}: {{ last.at }}
+  <span class="badge {{ 'good' if last.ok else 'bad' }}">{{ 'ok' if last.ok else 'failed' }}</span></h2>
+<pre class="config">{{ last.output }}</pre>
+{% endif %}
+
+<script>
+document.querySelectorAll('#ghform input[name=mode]').forEach(r => r.addEventListener('change', () => {
+  document.getElementById('extbox').hidden = document.querySelector('#ghform input[name=mode]:checked').value !== 'panel';
+}));
+</script>
+{% endblock %}

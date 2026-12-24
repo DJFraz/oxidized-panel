@@ -1,0 +1,1550 @@
+"""Oxidized control panel: web pages. Plumbing lives in core.py, the command runner in runner.py and
+notifications in monitor.py."""
+
+import csv
+import datetime
+import difflib
+import functools
+import hmac
+import io
+import json
+import os
+import re
+import secrets
+import subprocess
+import time
+
+from urllib.parse import quote
+
+import requests
+import yaml
+from flask import (Flask, Response, abort, flash, jsonify, redirect,
+                   render_template, request, session, url_for)
+from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import check_password_hash, generate_password_hash
+
+import core
+import ghsync
+import monitor
+import oxweb
+import runner
+from core import dig, put
+
+HOOK_NAME = "push_to_github"
+REMOTE_RE = re.compile(r"^(git@[A-Za-z0-9.-]+:[A-Za-z0-9._/-]+|ssh://[A-Za-z0-9._-]+@[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9._/-]+)$")
+NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+_login_fails = {}
+
+
+# --------------------------------------------------------------------------- bootstrap
+
+def bootstrap():
+    def fn(st):
+        if not st["secret_key"]:
+            st["secret_key"] = secrets.token_hex(32)
+        if not st["source_token"]:
+            st["source_token"] = secrets.token_urlsafe(32)
+        if not st["users"] and os.environ.get("PANEL_ADMIN_PASSWORD"):
+            st["users"] = {"admin": {"hash": generate_password_hash(os.environ["PANEL_ADMIN_PASSWORD"]),
+                                     "role": "admin"}}
+        return st["secret_key"]
+    return core.update_state(fn)
+
+
+app = Flask(__name__)
+app.secret_key = bootstrap()
+BEHIND_PROXY = os.environ.get("PANEL_BEHIND_PROXY") == "1"   # set when Caddy is the only way in
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
+                  SESSION_COOKIE_SECURE=BEHIND_PROXY,      # Caddy serves HTTPS only
+                  PERMANENT_SESSION_LIFETIME=datetime.timedelta(hours=12))
+if BEHIND_PROXY:
+    # Trust Caddy's X-Forwarded-For/-Proto/-Host: real client IPs in the audit log, https:// links, no :8640.
+    # Only safe when the panel's own ports aren't published, so nothing but Caddy can send these headers.
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+app.wsgi_app = oxweb.remember_listen_port(app.wsgi_app)
+try:
+    core.ensure_starter_config()              # fresh install: give Oxidized a config that uses this panel
+    core.sync_source_token()                  # panel data reset but Oxidized's config kept: give it the new key
+except Exception as _e:  # noqa: BLE001 - the panel must start even if Oxidized's folder isn't there
+    print(f"Starter config not written: {_e}", flush=True)
+if os.environ.get("PANEL_MONITOR", "1") == "1":
+    monitor.start_background()
+
+
+# --------------------------------------------------------------------------- auth, roles, csrf, audit
+
+def require(role="viewer"):
+    def deco(f):
+        @functools.wraps(f)
+        def wrapper(*a, **kw):
+            user = session.get("user")
+            if not user:
+                return redirect(url_for("login", next=request.full_path if request.query_string else request.path))
+            st = core.load_state()
+            u = st["users"].get(user)
+            if not core.session_matches(session, u):   # user deleted, or password changed since this login
+                session.clear()
+                return redirect(url_for("login"))
+            session["role"] = u["role"]
+            if core.ROLES[u["role"]] < core.ROLES[role]:
+                abort(403, f"This needs the {role} role.")
+            return f(*a, **kw)
+        return wrapper
+    return deco
+
+
+def can(role):
+    return core.ROLES.get(session.get("role", ""), 0) >= core.ROLES[role]
+
+
+def log(action, detail=""):
+    core.audit(session.get("user", "-"), request.remote_addr, action, detail)
+
+
+@app.before_request
+def oxidized_web_proxy():
+    """Requests on the proxy port go to Oxidized's web interface (see oxweb.py), never to the panel."""
+    if oxweb.is_proxy_request():
+        return oxweb.handle()
+
+
+@app.route("/oxidized-web")
+@require(oxweb.MIN_ROLE)
+def oxidized_web():
+    path = request.args.get("path", "/")
+    if not path.startswith("/") or path.startswith("//"):
+        path = "/"
+    return redirect(oxweb.public_url(path))
+
+
+@app.before_request
+def csrf_protect():
+    if request.path == "/source/nodes.json":
+        return
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_hex(16)
+    if request.method == "POST":
+        if not hmac.compare_digest(request.form.get("csrf", ""), session["csrf"]):
+            abort(400, "Invalid or missing CSRF token; reload the page and try again.")
+
+
+@app.after_request
+def security_headers(resp):
+    if oxweb.is_proxy_request():            # Oxidized's pages: passed through as they are
+        return resp
+    h = resp.headers
+    h.setdefault("X-Frame-Options", "DENY")
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("Referrer-Policy", "same-origin")
+    h.setdefault("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                 "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
+                 "object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+    if request.path != "/healthz" and not request.path.startswith("/static/"):
+        h.setdefault("Cache-Control", "no-store")   # pages hold configs; keep them out of shared caches
+    return resp
+
+
+@app.context_processor
+def inject_globals():
+    return {"csrf": session.get("csrf", ""), "user": session.get("user"), "role": session.get("role"), "can": can,
+            "tz": core.tz_name(), "version": core.VERSION}
+
+
+@app.errorhandler(403)
+def forbidden(e):
+    return render_template("message.html", title="Not allowed", text=e.description), 403
+
+
+_DUMMY_HASH = generate_password_hash(secrets.token_hex(16))
+
+
+def safe_next(nxt):
+    """Only a path on this site: not "//evil", not "/\\evil" (browsers read both as another host), no control
+    characters."""
+    if (not nxt.startswith("/") or nxt.startswith("//") or "\\" in nxt
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in nxt)):
+        return ""
+    return nxt
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    st = core.load_state()
+    if not st["users"]:
+        return render_template("setup_needed.html")
+    if request.method == "POST":
+        ip = request.remote_addr or "?"
+        fails, until = _login_fails.get(ip, (0, 0))
+        if until > time.time():
+            flash(f"Too many failed logins. Try again in {int(until - time.time())} s.", "error")
+            return render_template("login.html", username=request.form.get("username", "")[:64])
+        name = request.form.get("username", "")
+        u = st["users"].get(name)
+        # check a hash even for unknown users, so the response time doesn't tell which usernames exist
+        ok = check_password_hash(u["hash"] if u else _DUMMY_HASH, request.form.get("password", ""))
+        if u and ok:
+            _login_fails.pop(ip, None)
+            session.clear()
+            session.permanent = True
+            session.update(user=name, role=u["role"], csrf=secrets.token_hex(16), sv=u.get("sv", ""))
+            core.audit(name, ip, "login")
+            return redirect(safe_next(request.args.get("next", "")) or url_for("dashboard"))
+        fails += 1
+        _login_fails[ip] = (fails, time.time() + 60 if fails >= 5 else 0)
+        core.audit(name or "-", ip, "login failed")
+        time.sleep(1)
+        flash("Wrong username or password.", "error")
+        return render_template("login.html", username=name[:64])   # keep what was typed, ask for the password again
+    return render_template("login.html")
+
+
+@app.post("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+@app.route("/account", methods=["GET", "POST"])
+@require("viewer")
+def account():
+    if request.method == "POST":
+        user = session["user"]
+
+        def fn(st):
+            u = st["users"][user]
+            if not check_password_hash(u["hash"], request.form.get("current", "")):
+                return "Current password is wrong."
+            if len(request.form.get("new", "")) < 12:
+                return "New password must be at least 12 characters."
+            if request.form["new"] != request.form.get("confirm"):
+                return "New passwords don't match."
+            u["hash"] = generate_password_hash(request.form["new"])
+            u["sv"] = secrets.token_hex(8)          # logs out every other session of this user
+            session["sv"] = u["sv"]
+            return None
+        err = core.update_state(fn)
+        if err:
+            flash(err, "error")
+        else:
+            log("password changed")
+            flash("Password changed. Any other sessions of yours are logged out.", "ok")
+    return render_template("account.html")
+
+
+@app.route("/users", methods=["GET", "POST"])
+@require("admin")
+def users():
+    if request.method == "POST":
+        action = request.form.get("action")
+        name = request.form.get("name", "").strip()
+        role = request.form.get("role", "viewer")
+        if not NAME_RE.match(name) or role not in core.ROLES:
+            abort(400)
+
+        def fn(st):
+            if action == "delete":
+                if name == session["user"]:
+                    return "You can't delete yourself."
+                st["users"].pop(name, None)
+                return None
+            pw = request.form.get("password", "")
+            if name not in st["users"] and len(pw) < 12:
+                return "New users need a password of at least 12 characters."
+            if pw and len(pw) < 12:
+                return "Passwords must be at least 12 characters."
+            if name == session["user"] and role != "admin":
+                return "You can't take the admin role away from yourself."
+            u = st["users"].setdefault(name, {})
+            u["role"] = role
+            if pw:
+                u["hash"] = generate_password_hash(pw)
+                u["sv"] = secrets.token_hex(8)      # a reset password logs that user out everywhere
+            return None
+        err = core.update_state(fn)
+        if err:
+            flash(err, "error")
+        else:
+            log(f"user {action}", f"{name} ({role})")
+            flash("Saved.", "ok")
+        return redirect(url_for("users"))
+    st = core.load_state()
+    return render_template("users.html", users=sorted((n, u["role"]) for n, u in st["users"].items()),
+                           roles=list(core.ROLES))
+
+
+@app.route("/audit")
+@require("admin")
+def audit_page():
+    return render_template("audit.html", rows=core.read_audit(1000))
+
+
+# --------------------------------------------------------------------------- helpers
+
+def refresh_tags():
+    """Keep the saved device list (names, tags) current after a change, even before Oxidized fetches it."""
+    try:
+        core.refresh_source_cache()
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("could not refresh the device list: %s", e)
+
+
+def download_header(fname):
+    """Content-Disposition for any file name (spaces, accents): a plain fallback plus the UTF-8 name."""
+    plain = re.sub(r'[^A-Za-z0-9 ._-]', "_", fname)
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(fname, safe='')}"
+
+
+def nodes_or_flash():
+    try:
+        return core.ox_nodes_raw()
+    except Exception as e:  # noqa: BLE001
+        if core.oxidized_waiting():
+            flash("Oxidized is waiting for its first device. Add devices on Source & filters; it starts within "
+                  "about a minute of the first one.", "ok")
+        elif can("admin") and core.setup_problems():
+            pass                # the Setup check notice says why; the raw connection error adds nothing
+        else:
+            flash(f"Oxidized is not answering at {core.OX_URL}: {e}", "error")
+        return []
+
+
+def check_oid(oid):
+    if not core.OID_RE.match(oid or ""):
+        abort(400, "bad version id")
+    return oid
+
+
+def int_field(name, default=None, lo=None, hi=None):
+    v = request.form.get(name, "").strip()
+    if not v:
+        return default
+    v = int(v)
+    if (lo is not None and v < lo) or (hi is not None and v > hi):
+        raise ValueError(f"{name} must be between {lo} and {hi}")
+    return v
+
+
+# --------------------------------------------------------------------------- devices
+
+@app.route("/")
+@require("viewer")
+def dashboard():
+    setup = core.setup_status()
+    if setup["devices"] or not setup["panel_source"]:
+        nodes = nodes_or_flash()
+    else:
+        nodes = []          # new install without devices: Oxidized is waiting for one; the card says what to do
+    counts = {}
+    for n in nodes:
+        counts[n["_status"]] = counts.get(n["_status"], 0) + 1
+    tags = core.tags_by_name()
+    devinfo = {}
+    if can("admin"):                      # what the Edit settings window needs; never the secrets themselves
+        st = core.load_state()
+        for n in nodes:
+            ov = st["overrides"].get(core.override_key(st, n["name"]), {})
+            devinfo[n["name"]] = {
+                "tags": tags.get(n["name"], []), "typed": ov.get("tags", []),
+                "ov": {k: ov.get(k, "") for k in DEVICE_FIELDS if k not in ("password", "enable")},
+                "has_password": bool(ov.get("password")), "has_enable": bool(ov.get("enable")),
+                "group": n.get("group") or "", "model": n.get("model") or ""}
+    problems = core.setup_problems() if can("admin") else []
+    return render_template("dashboard.html", nodes=nodes, counts=counts, tags=tags, devinfo=devinfo, problems=problems,
+                           setup=setup if not nodes and not setup["ready"] else None)
+
+
+@app.get("/nodes-status.json")
+@require("viewer")
+def nodes_status():
+    """Status of every device, for the Devices page's Refresh (no reload of Oxidized's device list)."""
+    try:
+        nodes = core.ox_nodes_raw()
+    except Exception as e:  # noqa: BLE001
+        if core.oxidized_waiting():
+            msg = "Oxidized is waiting for its first device (add devices on Source & filters)."
+        elif isinstance(e, requests.ConnectionError):
+            msg = ("Oxidized isn't answering. It restarts after device changes, which takes about a minute; "
+                   "if this lasts, the Service page shows why.")
+        else:
+            msg = str(e)
+        return jsonify(error=msg), 502
+    return jsonify([{"name": n["name"], "status": n["_status"], "end": n["_end"],
+                     "time": round(n["_time"], 1) if isinstance(n["_time"], (int, float)) else ""} for n in nodes])
+
+
+@app.post("/action/next")
+@require("operator")
+def action_next():
+    which = request.form.get("which", "")
+    if which in ("all", "failed"):
+        targets = [n["name"] for n in nodes_or_flash() if which == "all" or n["_status"] != "success"]
+    elif which == "selected":
+        targets = request.form.getlist("names")
+    else:
+        targets = [which]
+    done, errors = 0, []
+    for t in targets:
+        try:
+            core.ox_next(t)
+            done += 1
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{t}: {e}")
+    log("backup now", f"{which}: {done} device(s)")
+    flash(f"Queued {done} backup(s). Results appear as they finish; refresh in a minute.", "ok")
+    for e in errors[:5]:
+        flash(e, "error")
+    back = request.form.get("back") or ""
+    if back.startswith("/") and not back.startswith("//"):
+        return redirect(quote(back, safe="/"))
+    return redirect(url_for("dashboard"))
+
+
+DEVICE_FIELDS = ("name", "group", "model", "username", "password", "enable", "ssh_port", "ssh_proxy")
+
+
+@app.post("/devices/settings")
+@require("admin")
+def devices_settings():
+    """Save the Edit settings window, for one device or many. Only fields listed in "changed" are touched;
+    an empty value removes that device setting. Tags are added/removed per device, keeping the others."""
+    names = request.form.getlist("names")
+    changed = [f for f in request.form.getlist("changed") if f in DEVICE_FIELDS]
+    split = lambda s: sorted({core.norm_tag(x) for x in re.split(r"[,\s]+", s or "")} - {""})  # noqa: E731
+    add, remove = split(request.form.get("tags_add")), split(request.form.get("tags_remove"))
+    if not names:
+        flash("No devices selected.", "error")
+        return redirect(url_for("dashboard"))
+    if not changed and not add and not remove:
+        flash("Nothing was changed.", "ok")
+        return redirect(url_for("dashboard"))
+    st0 = core.load_state()
+    keys = {n: core.override_key(st0, n) for n in names}
+    values = {f: request.form.get(f, "").strip() for f in changed}
+    try:
+        if "name" in changed:
+            if len(names) != 1:
+                raise ValueError("A name can only be set for one device at a time.")
+            new = values["name"]
+            if new and core.safe_name(new) != new:
+                raise ValueError('Names can\'t contain / \\ : * ? " < > | or start or end with a space or dot.')
+            taken = {n.get("hostname", "").lower(): n.get("_key") for n in core.cached_source() or []}
+            if new and new.lower() in taken and taken[new.lower()] != keys[names[0]]:
+                raise ValueError(f"Another device is already called {new}.")
+        if values.get("ssh_port"):
+            port = int(values["ssh_port"]) if values["ssh_port"].isdigit() else 0
+            if not 1 <= port <= 65535:
+                raise ValueError("SSH port must be between 1 and 65535.")
+            values["ssh_port"] = port
+    except ValueError as e:
+        flash(f"Not saved: {e}", "error")
+        return redirect(url_for("dashboard"))
+
+    def fn(st):
+        for key in keys.values():
+            ov = st["overrides"].get(key, {})
+            for f in changed:
+                if values[f] in ("", None):
+                    ov.pop(f, None)
+                else:
+                    ov[f] = values[f]
+            if add or remove:
+                tags = (set(ov.get("tags") or []) | set(add)) - set(remove)
+                if tags:
+                    ov["tags"] = sorted(tags)
+                else:
+                    ov.pop("tags", None)
+            if ov:
+                st["overrides"][key] = ov
+            else:
+                st["overrides"].pop(key, None)
+    core.update_state(fn)
+    refresh_tags()
+    if changed:                           # tags are the panel's own; anything else changes what Oxidized gets
+        try:
+            core.reload_devices()
+        except Exception:  # noqa: BLE001, S110
+            pass
+    what = [f.replace("ssh_", "SSH ").replace("_", " ") for f in changed]
+    what += [f"+{t}" for t in add] + [f"−{t}" for t in remove]
+    log("device settings saved", f"{len(names)} device(s): {', '.join(what)}")
+    who = names[0] if len(names) == 1 else f"{len(names)} devices"
+    flash(f"Saved for {who}: {', '.join(what)}." + (" Oxidized reloads its device list to use them." if changed else ""),
+          "ok")
+    if "name" in changed and values["name"] and values["name"] != names[0]:
+        flash(f"Click Back up now for {values['name']} to save its config under the new name.", "ok")
+    left = [n for n, t in core.tags_by_name().items() if n in keys and set(remove) & set(t)]
+    if left:
+        flash(f"{len(left)} device(s) still have a removed tag from a tag rule or LibreNMS group (Source & filters), "
+              f"e.g. {', '.join(left[:3])}.", "error")
+    return redirect(url_for("dashboard"))
+
+
+@app.post("/action/reload")
+@require("operator")
+def action_reload():
+    try:
+        how = core.reload_devices()
+        log("reload node list")
+        flash("Oxidized is reloading its node list." if how == "reloaded" else
+              "Oxidized wasn't running, so it was restarted with the current device list.", "ok")
+    except Exception as e:  # noqa: BLE001
+        flash(f"Reload failed: {e}", "error")
+    return redirect(url_for("dashboard"))
+
+
+@app.route("/node/<path:full>")
+@require("viewer")
+def node(full):
+    nodes = {n["_full"]: n for n in nodes_or_flash()}
+    n = nodes.get(full)
+    name, group = (n["name"], n.get("group")) if n else core.split_full(full)
+    repo, path = core.locate(name, group)
+    versions = core.history(repo, path) if repo else []
+    current = core.git(repo, "show", f"HEAD:{path}").stdout if repo else ""
+    st = core.load_state()
+    ov = dict(st["overrides"].get(core.override_key(st, name), {}))
+    ov["has_password"] = bool(ov.pop("password", None))
+    ov["has_enable"] = bool(ov.pop("enable", None))
+    ov["tags_text"] = ", ".join(ov.pop("tags", []) or [])
+    cfg, _ = core.load_config()
+    kind, ext = device_kind(name, (n or {}).get("model"))
+    return render_template("node.html", full=full, n=n, name=name, versions=versions, current=current,
+                           kind=kind, file=f"{name}-{versions[0]['short']}{ext}" if versions else f"{name}{ext}",
+                           tags=core.tags_by_name().get(name, []),
+                           have_repo=bool(repo), ov=ov, using_panel=core.source_is_panel(cfg))
+
+
+@app.post("/node-settings/<path:name>")
+@require("admin")
+def node_settings(name):
+    key = core.override_key(core.load_state(), name)
+    if request.form.get("action") == "clear":
+        core.update_state(lambda st: st["overrides"].pop(key, None))
+        refresh_tags()
+        log("device settings cleared", name)
+        flash("Device settings removed.", "ok")
+    else:
+        new_name = request.form.get("name", "").strip()
+        try:
+            port = int_field("ssh_port", lo=1, hi=65535)
+            if new_name:
+                if core.safe_name(new_name) != new_name:
+                    raise ValueError('Names can\'t contain / \\ : * ? " < > | or start or end with a space or dot.')
+                taken = {n.get("hostname", "").lower(): n.get("_key") for n in core.cached_source() or []}
+                if new_name.lower() in taken and taken[new_name.lower()] != key:
+                    raise ValueError(f"Another device is already called {new_name}.")
+        except ValueError as e:
+            flash(str(e), "error")
+            return redirect(url_for("node", full=name))
+
+        def fn(st):
+            ov = st["overrides"].get(key, {})
+            for k in ("name", "username", "ssh_proxy", "model", "group"):
+                v = request.form.get(k, "").strip()
+                if v:
+                    ov[k] = v
+                else:
+                    ov.pop(k, None)
+            for k in ("password", "enable"):          # secrets: blank keeps the current value
+                if request.form.get(k):
+                    ov[k] = request.form[k]
+                if request.form.get(f"clear_{k}"):
+                    ov.pop(k, None)
+            if port:
+                ov["ssh_port"] = port
+            else:
+                ov.pop("ssh_port", None)
+            tags = sorted({core.norm_tag(x) for x in re.split(r"[,\s]+", request.form.get("tags", ""))} - {""})
+            if tags:
+                ov["tags"] = tags
+            else:
+                ov.pop("tags", None)
+            if ov:
+                st["overrides"][key] = ov
+            else:
+                st["overrides"].pop(key, None)
+        core.update_state(fn)
+        refresh_tags()
+        try:
+            core.reload_devices()
+        except Exception:  # noqa: BLE001, S110
+            pass
+        log("device settings saved", name + (f" (name: {new_name})" if new_name else ""))
+        if new_name and new_name != name:
+            flash(f"Saved. Oxidized reloads its node list; the device appears as {new_name} once the panel is "
+                  "Oxidized's source. Back it up now to save its config under the new name.", "ok")
+            return redirect(url_for("dashboard"))
+        flash("Device settings saved. Oxidized reloads its node list to use them.", "ok")
+    return redirect(url_for("node", full=name))
+
+
+@app.get("/node-version/<path:full>")
+@require("viewer")
+def node_version(full):
+    oid = check_oid(request.args.get("oid"))
+    name, group = core.split_full(full)
+    repo, path = core.locate(name, group)
+    if not repo:
+        abort(404)
+    text = core.git(repo, "show", f"{oid}:{path}").stdout
+    if request.args.get("download"):
+        log("config downloaded", f"{name} {oid[:8]}")
+        return Response(text, mimetype="text/plain",
+                        headers={"Content-Disposition": download_header(f"{name}-{oid[:8]}{device_kind(name)[1]}")})
+    return render_template("version.html", full=full, name=name, oid=oid, text=text)
+
+
+def diff_lines(text):
+    lines = []
+    for line in (text or "No differences.").splitlines():
+        kind = ("add" if line.startswith("+") and not line.startswith("+++") else
+                "del" if line.startswith("-") and not line.startswith("---") else
+                "hunk" if line.startswith("@@") else "ctx")
+        lines.append((kind, line))
+    return lines
+
+
+@app.get("/node-diff/<path:full>")
+@require("viewer")
+def node_diff(full):
+    name, group = core.split_full(full)
+    repo, path = core.locate(name, group)
+    if not repo:
+        abort(404)
+    new = check_oid(request.args.get("new"))
+    old = request.args.get("old")
+    if old:
+        old = check_oid(old)
+    else:                                # the version of this device's file before `new`, not just the commit before
+        prev = core.git(repo, "rev-list", "-n", "2", new, "--", path).stdout.split()
+        old = prev[1] if len(prev) > 1 else None
+    if old:
+        out = core.git(repo, "diff", "--no-color", "-U4", old, new, "--", path)
+        title = f"{old[:8]} → {new[:8]}"
+    else:                                # the device's first version: everything is new
+        out = core.git(repo, "show", "--no-color", "--format=", "-U4", new, "--", path)
+        title = f"first version {new[:8]}"
+    return render_template("diff.html", full=full, name=name, title=title,
+                           lines=diff_lines(out.stdout or out.stderr))
+
+
+@app.route("/compare")
+@require("viewer")
+def compare():
+    nodes = sorted(nodes_or_flash(), key=lambda n: n["name"])
+    a, b = request.args.get("a", ""), request.args.get("b", "")
+    lines = None
+    if a and b:
+        texts = []
+        for full in (a, b):
+            name, group = core.split_full(full)
+            repo, path = core.locate(name, group)
+            texts.append(core.git(repo, "show", f"HEAD:{path}").stdout if repo else "")
+        lines = diff_lines("\n".join(difflib.unified_diff(texts[0].splitlines(), texts[1].splitlines(),
+                                                           a, b, lineterm="", n=3)))
+    return render_template("compare.html", nodes=nodes, a=a, b=b, lines=lines)
+
+
+@app.route("/changes")
+@require("viewer")
+def changes():
+    return render_template("changes.html", rows=core.recent_changes(300))
+
+
+@app.route("/help/restore")
+@require("viewer")
+def help_restore():
+    return render_template("help_restore.html")
+
+
+def device_kind(name, model=None):
+    """"routeros", "edgeos" or None, and the file extension used for downloads (same as on GitHub)."""
+    cfg, _ = core.load_config()
+    models = {n.get("hostname"): n.get("os") for n in core.cached_source() or []}
+    m = (model or models.get(name) or (cfg or {}).get("model") or "").lower()
+    ext = ghsync.ext_for_model(m, *ghsync.ext_table()) or ".txt"
+    return (m if m in ("routeros", "edgeos") else None), ext
+
+
+@app.route("/search")
+@require("viewer")
+def search():
+    q = request.args.get("q", "").strip()
+    regex = bool(request.args.get("regex"))
+    results, error = [], None
+    if q:
+        for repo in core.repos():
+            args = ["grep", "-n", "-I", "-i", "--max-count=20"]
+            args += ["-E", "-e", q] if regex else ["-F", "-e", q]
+            out = core.git(repo, *args, "HEAD")
+            if out.returncode not in (0, 1):
+                error = out.stderr.strip()
+                continue
+            for line in out.stdout.splitlines()[:1000]:
+                parts = line.split(":", 3)
+                if len(parts) == 4:
+                    results.append({"path": parts[1], "line": parts[2], "text": parts[3]})
+    return render_template("search.html", q=q, regex=regex, results=results, error=error)
+
+
+@app.route("/inventory")
+@require("viewer")
+def inventory():
+    st = core.load_state()
+    rows, error = [], None
+    try:
+        for d in core.librenms_get(st, "devices").get("devices", []):
+            up = d.get("uptime") or 0
+            rows.append({"name": core.display_name(d), "sysname": d.get("sysName") or "", "hostname": d.get("hostname") or "",
+                         "os": d.get("os") or "", "hardware": d.get("hardware") or "",
+                         "version": d.get("version") or "", "serial": d.get("serial") or "",
+                         "location": d.get("location") or "", "status": "up" if d.get("status") in (1, True) else "down",
+                         "uptime_days": round(int(up) / 86400, 1) if str(up).isdigit() else ""})
+    except Exception as e:  # noqa: BLE001
+        error = str(e)
+    rows.sort(key=lambda r: r["name"].lower())
+    if request.args.get("csv"):
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=list(rows[0]) if rows else ["sysname"])
+        w.writeheader()
+        w.writerows(rows)
+        return Response(buf.getvalue(), mimetype="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="inventory.csv"'})
+    return render_template("inventory.html", rows=rows, error=error)
+
+
+# --------------------------------------------------------------------------- commands
+
+@app.route("/commands", methods=["GET", "POST"])
+@require("operator")
+def commands():
+    nodes = sorted(nodes_or_flash(), key=lambda n: n["name"])
+    st = core.load_state()
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action in ("save_preset", "delete_preset"):
+            if not can("admin"):
+                abort(403, "Only admins can change presets.")
+            pname = request.form.get("preset_name", "").strip()
+            if not pname or len(pname) > 80:
+                flash("Give the preset a name.", "error")
+            elif action == "delete_preset":
+                core.update_state(lambda s: s["presets"].pop(pname, None))
+                log("preset deleted", pname)
+                flash(f"Preset '{pname}' deleted.", "ok")
+            else:
+                preset = {"command": request.form.get("command", ""), "mode": request.form.get("mode", "script"),
+                          "description": request.form.get("description", "")[:200]}
+                core.update_state(lambda s: s["presets"].__setitem__(pname, preset))
+                log("preset saved", pname)
+                flash(f"Preset '{pname}' saved.", "ok")
+            return redirect(url_for("commands", preset=pname))
+
+        names = request.form.getlist("names")
+        by_name = {n["name"]: n for n in nodes}
+        targets = [{"name": nm, "ip": by_name[nm].get("ip") or nm, "model": by_name[nm].get("model"),
+                    "group": by_name[nm].get("group")} for nm in names if nm in by_name]
+        command = request.form.get("command", "").strip()
+        cred = request.form.get("cred", "backup")
+        mode = request.form.get("mode", "script")
+        try:
+            threads = int_field("threads", 5, 1, 20)
+            timeout = int_field("timeout", 30, 5, 600)
+        except ValueError as e:
+            flash(str(e), "error")
+            return redirect(url_for("commands"))
+        if cred not in ("backup", "push") or mode not in ("script", "lines"):
+            abort(400)
+        if cred == "push" and not can("admin"):
+            abort(403, "Only admins can run commands with the write-capable account.")
+        if not targets or not command:
+            flash("Pick at least one device and enter a command.", "error")
+            return redirect(url_for("commands"))
+        if cred == "push" and request.form.get("confirm", "").strip() != str(len(targets)):
+            flash(f"To run with the write account, type the number of devices ({len(targets)}) to confirm.", "error")
+            return redirect(url_for("commands"))
+        jid = runner.start_job(session["user"], request.form.get("job_name", "").strip()[:100], command, mode, cred,
+                               targets, threads=threads, timeout=timeout,
+                               stop_on_error=bool(request.form.get("stop_on_error")),
+                               backup_after=bool(request.form.get("backup_after")))
+        log("command run", f"job {jid}: {len(targets)} device(s), {cred} account: {command[:200]}")
+        return redirect(url_for("job", jid=jid))
+
+    preselect = set(request.args.getlist("names"))
+    preset_name = request.args.get("preset", "")
+    preset = st["presets"].get(preset_name, {})
+    push_ready = bool(st["push_creds"]["default"].get("username") or st["push_creds"]["models"]
+                      or st["push_creds"]["groups"])
+    tags = core.tags_by_name()
+    return render_template("commands.html", nodes=nodes, preselect=preselect, presets=st["presets"],
+                           tags=tags, all_tags=sorted({x for v in tags.values() for x in v}),
+                           preset_name=preset_name if preset else "", preset=preset, push_ready=push_ready,
+                           groups=sorted({n.get("group") or "" for n in nodes} - {""}),
+                           models=sorted({n.get("model") or "" for n in nodes} - {""}))
+
+
+@app.route("/jobs")
+@require("viewer")
+def jobs():
+    return render_template("jobs.html", jobs=runner.list_jobs())
+
+
+@app.route("/jobs/<jid>")
+@require("viewer")
+def job(jid):
+    try:
+        j = runner.load_job(jid)
+    except (ValueError, FileNotFoundError):
+        abort(404)
+    if request.args.get("format") == "json":
+        return jsonify({"status": j["status"], "counts": runner.summarize(j),
+                        "results": {k: {"status": v["status"]} for k, v in j["results"].items()}})
+    view = request.args.get("view", "grouped")
+    if view not in ("grouped", "loose", "devices"):
+        view = "grouped"
+    if request.args.get("download") == "grouped":
+        text = "\n".join(
+            f"===== {len(g['devices'])} device(s) [{g['status']}]: {', '.join(d['name'] for d in g['devices'])} =====\n"
+            f"{g['output']}\n" for g in runner.group_results(j, loose=view == "loose"))
+        return Response(f"Job {j['id']}: {j['name']}\nCommand:\n{j['command']}\n\n{text}", mimetype="text/plain",
+                        headers={"Content-Disposition": f'attachment; filename="job-{j["id"]}-grouped.txt"'})
+    if request.args.get("download"):
+        text = "\n".join(f"===== {name} ({r['ip']}) [{r['status']}] =====\n{r['output']}\n"
+                         for name, r in j["results"].items())
+        return Response(f"Job {j['id']}: {j['name']}\nCommand:\n{j['command']}\n\n{text}", mimetype="text/plain",
+                        headers={"Content-Disposition": f'attachment; filename="job-{j["id"]}.txt"'})
+    groups = runner.group_results(j, loose=view == "loose") if view != "devices" else None
+    return render_template("job.html", j=j, counts=runner.summarize(j), view=view, groups=groups)
+
+
+@app.post("/jobs/<jid>/stop")
+@require("operator")
+def job_stop(jid):
+    if runner.stop_job(jid):
+        log("command run stopped", jid)
+        flash("Stopping: devices already running finish; the rest are skipped.", "ok")
+    else:
+        flash("That job isn't running.", "error")
+    return redirect(url_for("job", jid=jid))
+
+
+# --------------------------------------------------------------------------- source & filters
+
+@app.get("/source/nodes.json")
+def source_nodes():
+    """Node list for Oxidized's http source. Authenticated by the source token, not the login."""
+    if request.headers.get("X-Forwarded-For") is not None:
+        abort(404)      # came through a proxy (Caddy): only Oxidized, on Docker's network, gets the device list
+    st = core.load_state()
+    token = request.headers.get("X-Auth-Token", "")
+    if not st["source_token"] or not hmac.compare_digest(token, st["source_token"]):
+        abort(401)
+    try:
+        nodes = core.refresh_source_cache(st)
+    except Exception as e:  # noqa: BLE001
+        nodes = core.cached_source()        # never hand Oxidized an empty list because LibreNMS hiccuped
+        if nodes is None:
+            app.logger.error("source: LibreNMS failed and no cache: %s", e)
+            abort(503)
+        app.logger.warning("source: LibreNMS failed (%s); served %d cached nodes", e, len(nodes))
+    return jsonify(nodes)
+
+
+@app.route("/source", methods=["GET", "POST"])
+@require("admin")
+def source():
+    if request.method == "POST":
+        form = request.form.get("form")
+        if form == "librenms":
+            def fn(st):
+                st["librenms_url"] = request.form.get("librenms_url", "").strip()
+                if request.form.get("librenms_token"):
+                    st["librenms_token"] = request.form["librenms_token"].strip()
+                st["librenms_verify_tls"] = bool(request.form.get("verify_tls"))
+            core.update_state(fn)
+            log("librenms connection saved")
+            flash("LibreNMS connection saved.", "ok")
+        elif form == "rules":
+            bad = []
+            rules = []
+            for line in request.form.get("group_rules", "").splitlines():
+                parts = line.split()
+                if not parts:
+                    continue
+                try:
+                    if len(parts) != 3 or parts[0] not in core.GROUP_RULE_FIELDS:
+                        raise ValueError
+                    re.compile(parts[1])
+                    rules.append({"field": parts[0], "regex": parts[1], "group": parts[2]})
+                except (ValueError, re.error):
+                    bad.append(line)
+            tag_rules = []
+            for line in request.form.get("tag_rules", "").splitlines():
+                parts = line.split()
+                if not parts:
+                    continue
+                try:
+                    if len(parts) != 3 or parts[0] not in core.GROUP_RULE_FIELDS or not core.norm_tag(parts[2]):
+                        raise ValueError
+                    re.compile(parts[1])
+                    tag_rules.append({"field": parts[0], "regex": parts[1], "tag": core.norm_tag(parts[2])})
+                except (ValueError, re.error):
+                    bad.append(line)
+            extra = []
+            for line in request.form.get("extra_devices", "").splitlines():
+                parts = line.split()
+                if not parts:
+                    continue
+                if len(parts) < 2 or len(parts) > 4 or not all(NAME_RE.match(p) for p in parts):
+                    bad.append(line)
+                    continue
+                e = {"hostname": parts[0], "model": parts[1]}
+                if len(parts) > 2:
+                    e["group"] = parts[2]
+                if len(parts) > 3:
+                    e["ip"] = parts[3]
+                extra.append(e)
+
+            def fn(st):
+                r = st["rules"]
+                r["include_groups"] = request.form.getlist("include_groups")
+                r["exclude_os"] = request.form.getlist("exclude_os")
+                r["exclude_hosts"] = [h.strip() for h in request.form.get("exclude_hosts", "").splitlines()
+                                      if h.strip()]
+                r["group_rules"] = rules
+                r["tag_rules"] = tag_rules
+                r["lnms_group_tags"] = bool(request.form.get("lnms_group_tags"))
+                nb = request.form.get("name_by")
+                r["name_by"] = nb if nb in ("display", "sysname", "hostname") else "display"
+                st["extra_devices"] = extra
+            core.update_state(fn)
+            refresh_tags()
+            log("source rules saved")
+            for b in bad:
+                flash(f"Ignored line (wrong format): {b}", "error")
+            if request.form.get("apply"):
+                try:
+                    how = core.reload_devices()
+                    flash("Rules saved and Oxidized told to reload its node list." if how == "reloaded" else
+                          "Rules saved. Oxidized wasn't running (a new install waits for its first device), so it "
+                          "was restarted with this device list; it's ready in about a minute.", "ok")
+                except Exception as e:  # noqa: BLE001
+                    flash(f"Rules saved, but Oxidized couldn't be reloaded or restarted: {e}", "error")
+            else:
+                flash("Rules saved. The preview below shows the result.", "ok")
+        elif form == "regen_token":
+            core.update_state(lambda st: st.__setitem__("source_token", secrets.token_urlsafe(32)))
+            log("source token regenerated")
+            if core.sync_source_token():
+                flash("New source token made. Oxidized was given it and restarted.", "ok")
+            else:
+                flash("New source token made. Click 'Point Oxidized at this panel' so Oxidized uses it.", "ok")
+        return redirect(url_for("source"))
+
+    st = core.load_state()
+    preview, groups, os_seen, error = [], [], set(), None
+    try:
+        preview = core.compute_nodes(st)
+        os_seen = {r["facts"]["os"] for r in preview if r["facts"]["os"] and r["facts"]["origin"] == "librenms"}
+        if st["librenms_url"] and st["librenms_token"]:
+            groups = [g.get("name") for g in core.librenms_get(st, "devicegroups").get("groups", [])]
+    except Exception as e:  # noqa: BLE001
+        error = str(e)
+    os_seen |= set(st["rules"]["exclude_os"])
+    cfg, _ = core.load_config()
+    src_url = dig(cfg or {}, "source", "http", "url", default="")
+    included = sum(1 for r in preview if not r["excluded"])
+    rules_text = "\n".join(f"{g['field']} {g['regex']} {g['group']}" for g in st["rules"]["group_rules"])
+    tag_text = "\n".join(f"{g['field']} {g['regex']} {g['tag']}" for g in st["rules"].get("tag_rules", []))
+    extra_text = "\n".join(" ".join(x for x in (e["hostname"], e.get("model", ""), e.get("group", ""), e.get("ip", ""))
+                                    if x) for e in st["extra_devices"])
+    return render_template("source.html", st=st, preview=preview, groups=groups, os_seen=sorted(os_seen),
+                           error=error, using_panel=core.source_is_panel(cfg), src_url=src_url, included=included,
+                           rules_text=rules_text, tag_text=tag_text, extra_text=extra_text, fields=core.GROUP_RULE_FIELDS,
+                           panel_url=core.PANEL_SOURCE_URL)
+
+
+@app.post("/source/point")
+@require("admin")
+def source_point():
+    st = core.load_state()
+    cfg, err = core.load_config()
+    if cfg is None:
+        flash(err, "error")
+        return redirect(url_for("source"))
+    if request.form.get("target") == "panel":
+        if not ((st["librenms_url"] and st["librenms_token"]) or st["extra_devices"]):
+            flash("The panel has no devices to give Oxidized yet: set up LibreNMS or add extra devices first.",
+                  "error")
+            return redirect(url_for("source"))
+        if not core.source_is_panel(cfg):
+            st["previous_source"] = core.dump_keep_tags(cfg.get("source"))
+        cfg["source"] = core.panel_source_config(st["source_token"])
+        msg = "Oxidized now takes its node list from this panel."
+    else:
+        if not st["previous_source"]:
+            flash("No earlier source is saved to go back to.", "error")
+            return redirect(url_for("source"))
+        prev = st["previous_source"]
+        cfg["source"] = core.load_keep_tags(prev) if isinstance(prev, str) else prev   # dict: saved by an older version
+        msg = "Oxidized's original source is restored."
+    try:
+        core.save_config(cfg)
+        core.save_state(st)
+        core.restart_oxidized()
+        log("source switched", request.form.get("target"))
+        flash(msg + " Oxidized was restarted to pick it up.", "ok")
+    except Exception as e:  # noqa: BLE001
+        flash(f"Could not apply: {e}", "error")
+    return redirect(url_for("source"))
+
+
+# --------------------------------------------------------------------------- credentials
+
+def _apply_entry(section, name, lower=False):
+    if lower:
+        name = name.lower()
+    entry = section.get(name) if isinstance(section.get(name), dict) else {}
+    user = request.form.get("username", "").strip()
+    if user:
+        entry["username"] = user
+    else:
+        entry.pop("username", None)
+    if request.form.get("password"):
+        entry["password"] = request.form["password"]
+    if request.form.get("clear_password"):
+        entry.pop("password", None)
+    return name, entry
+
+
+@app.route("/credentials", methods=["GET", "POST"])
+@require("admin")
+def credentials():
+    cfg, err = core.load_config()
+    if request.method == "POST":
+        action = request.form.get("action")
+        kind = request.form.get("kind")
+        name = request.form.get("name", "").strip()
+        try:
+            if action and action.startswith("push_"):
+                if action != "push_default" and not NAME_RE.match(name):
+                    raise ValueError("Name may only use letters, digits, '-', '_' and '.'")
+
+                def fn(st):
+                    pc = st["push_creds"]
+                    if action == "push_default":
+                        _n, pc["default"] = _apply_entry({"d": pc["default"]}, "d")
+                    elif action == "push_delete":
+                        pc[kind].pop(name.lower() if kind == "models" else name, None)
+                    elif action == "push_save" and kind in ("models", "groups"):
+                        n2, entry = _apply_entry(pc[kind], name, lower=(kind == "models"))
+                        pc[kind][n2] = entry
+                core.update_state(fn)
+                log("command account changed", f"{action} {kind or ''} {name}")
+                flash("Command account saved.", "ok")
+                return redirect(url_for("credentials"))
+            if cfg is None:
+                raise ValueError(err)
+            if action == "global":
+                cfg["username"] = request.form.get("username", "").strip()
+                if request.form.get("password"):
+                    cfg["password"] = request.form["password"]
+                port = int_field("ssh_port", lo=1, hi=65535)
+                if port:
+                    put(cfg, port, "vars", "ssh_port")
+                elif isinstance(cfg.get("vars"), dict):
+                    cfg["vars"].pop("ssh_port", None)
+            elif action in ("save", "delete") and kind in ("models", "groups"):
+                if not NAME_RE.match(name):
+                    raise ValueError("Name may only use letters, digits, '-', '_' and '.'")
+                section = cfg.get(kind) if isinstance(cfg.get(kind), dict) else {}
+                if action == "delete":
+                    section.pop(name.lower() if kind == "models" else name, None)
+                else:
+                    n2, entry = _apply_entry(section, name, lower=(kind == "models"))
+                    port = int_field("ssh_port", lo=1, hi=65535)
+                    if port:
+                        put(entry, port, "vars", "ssh_port")
+                    elif isinstance(entry.get("vars"), dict):
+                        entry["vars"].pop("ssh_port", None)
+                        if not entry["vars"]:
+                            entry.pop("vars")
+                    section[n2] = entry
+                cfg[kind] = section
+                if not section:
+                    cfg.pop(kind, None)
+            else:
+                abort(400)
+            core.save_config(cfg)
+            restart = bool(request.form.get("restart"))
+            if restart:
+                core.restart_oxidized()
+            log("backup credentials changed", f"{action} {kind or ''} {name}")
+            flash("Saved." + (" Oxidized restarted." if restart else
+                              " Restart Oxidized (Service page) for it to take effect."), "ok")
+        except (ValueError, RuntimeError, OSError) as e:
+            flash(f"Not saved: {e}", "error")
+        return redirect(url_for("credentials"))
+
+    def rows(section):
+        out = []
+        for name, e in sorted((section or {}).items()):
+            e = e if isinstance(e, dict) else {}
+            out.append({"name": name, "username": e.get("username", ""), "has_password": bool(e.get("password")),
+                        "ssh_port": dig(e, "vars", "ssh_port", default=""),
+                        "other": sorted(k for k in e if k not in ("username", "password", "vars"))})
+        return out
+
+    st = core.load_state()
+    pc = st["push_creds"]
+    g = {"username": (cfg or {}).get("username", ""), "has_password": bool((cfg or {}).get("password")),
+         "ssh_port": dig(cfg or {}, "vars", "ssh_port", default="")}
+    return render_template("credentials.html", err=err, g=g,
+                           models=rows((cfg or {}).get("models")) if cfg else [],
+                           groups=rows((cfg or {}).get("groups")) if cfg else [],
+                           pd={"username": pc["default"].get("username", ""),
+                               "has_password": bool(pc["default"].get("password"))},
+                           pmodels=rows(pc["models"]), pgroups=rows(pc["groups"]))
+
+
+# --------------------------------------------------------------------------- settings & raw config
+
+SETTINGS = [
+    ("interval", "Backup interval (seconds)", ("interval",), int, "How often each device is backed up. 86400 = daily."),
+    ("threads", "Parallel threads", ("threads",), int, "Devices backed up at the same time."),
+    ("timeout", "Timeout (seconds)", ("timeout",), int, "Per-device connection and command timeout."),
+    ("retries", "Retries", ("retries",), int, "Extra attempts after a failure."),
+    ("remove_secret", "Hide secrets in saved configs", ("vars", "remove_secret"), bool,
+     "Strips passwords and keys. Turn off only if the device account may read secrets and you want full restores."),
+    ("ssh_secure", "Strict SSH (reject old algorithms, check host keys)", ("input", "ssh", "secure"), bool,
+     "Leave off for older RouterOS 6 and legacy gear."),
+    ("input_debug", "Record SSH session logs", ("input", "debug"), bool,
+     "Writes each session to logs/. For troubleshooting only; turn off afterwards."),
+    ("debug", "Debug logging", ("debug",), bool, "Verbose Oxidized log."),
+]
+
+
+@app.route("/settings", methods=["GET", "POST"])
+@require("admin")
+def settings():
+    cfg, err = core.load_config()
+    if request.method == "POST" and cfg is not None:
+        try:
+            for key, _label, path, typ, _help in SETTINGS:
+                if typ is bool:
+                    put(cfg, bool(request.form.get(key)), *path)
+                else:
+                    val = request.form.get(key, "").strip()
+                    if val:
+                        put(cfg, typ(val), *path)
+            inputs = [x for x in request.form.getlist("inputs") if x in ("ssh", "telnet", "scp", "ftp", "tftp")]
+            if inputs:
+                put(cfg, ", ".join(inputs), "input", "default")
+            core.save_config(cfg)
+            restart = bool(request.form.get("restart"))
+            if restart:
+                core.restart_oxidized()
+            log("oxidized settings changed")
+            flash("Settings saved." + (" Oxidized restarted." if restart else
+                                       " Restart Oxidized for them to take effect."), "ok")
+        except (ValueError, RuntimeError, OSError) as e:
+            flash(f"Not saved: {e}", "error")
+        return redirect(url_for("settings"))
+    rows = [{"key": k, "label": label, "value": dig(cfg or {}, *path, default=""), "type": typ.__name__, "help": h}
+            for k, label, path, typ, h in SETTINGS]
+    inputs = [x.strip() for x in str(dig(cfg or {}, "input", "default", default="ssh")).split(",")]
+    return render_template("settings.html", rows=rows, err=err, inputs=inputs)
+
+
+@app.route("/raw", methods=["GET", "POST"])
+@require("admin")
+def raw():
+    if request.method == "POST":
+        text = request.form.get("text", "").replace("\r\n", "\n")
+        try:
+            core.write_config_text(text)
+            log("raw config saved")
+            if request.form.get("restart"):
+                core.restart_oxidized()
+            flash("Config saved." + (" Oxidized restarted." if request.form.get("restart") else ""), "ok")
+            return redirect(url_for("raw"))
+        except yaml.YAMLError as e:
+            flash(f"Not saved, the YAML is invalid: {e}", "error")
+            return render_template("raw.html", text=text)
+        except (RuntimeError, OSError) as e:
+            flash(f"Saved, but restart failed: {e}", "error")
+            return redirect(url_for("raw"))
+    try:
+        text = core.read_config_text()
+    except FileNotFoundError:
+        text = ""
+        flash(f"{core.CONFIG_FILE} not found.", "error")
+    return render_template("raw.html", text=text)
+
+
+# --------------------------------------------------------------------------- notifications
+
+@app.route("/notifications", methods=["GET", "POST"])
+@require("admin")
+def notifications():
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "save":
+            try:
+                port = int_field("email_port", 587, 1, 65535)
+                token = request.form.get("telegram_token", "").strip()
+                chat_id = request.form.get("telegram_chat_id", "").strip()
+                if token and not monitor.TG_TOKEN_RE.match(token):
+                    raise ValueError("That Telegram bot token doesn't look right. It's like 123456789:ABC-def..., "
+                                     "and @BotFather gives it to you.")
+                if chat_id and not monitor.TG_CHAT_RE.match(chat_id):
+                    raise ValueError("A Telegram chat ID is a number (groups start with -) or a @channelname.")
+            except ValueError as e:
+                flash(str(e), "error")
+                return redirect(url_for("notifications"))
+
+            def fn(st):
+                n = st["notify"]
+                n["events"] = {k: bool(request.form.get(f"ev_{k}")) for k in ("fail", "recover", "change")}
+                n["include_diff"] = bool(request.form.get("include_diff"))
+                em = n["email"]
+                em.update(enabled=bool(request.form.get("email_enabled")),
+                          host=request.form.get("email_host", "").strip(), port=port,
+                          security=request.form.get("email_security", "starttls"),
+                          username=request.form.get("email_username", "").strip(),
+                          sender=request.form.get("email_sender", "").strip(),
+                          to=[x.strip() for x in re.split(r"[,\s]+", request.form.get("email_to", "")) if x.strip()])
+                if request.form.get("email_password"):
+                    em["password"] = request.form["email_password"]
+                n["webhook"].update(enabled=bool(request.form.get("webhook_enabled")),
+                                    url=request.form.get("webhook_url", "").strip())
+                tg = n["telegram"]
+                tg["enabled"] = bool(request.form.get("telegram_enabled"))
+                tg["chat_id"] = chat_id
+                if token:
+                    tg["token"] = token
+                n["kuma"].update(enabled=bool(request.form.get("kuma_enabled")),
+                                 url=request.form.get("kuma_url", "").strip())
+            core.update_state(fn)
+            log("notification settings saved")
+            flash("Notification settings saved.", "ok")
+        elif action == "test":
+            try:
+                sent = monitor.send_test(core.load_state()["notify"])
+                flash("Test sent by " + (", ".join(sent) or "nothing: turn on at least one way to send first") + ".",
+                      "ok" if sent else "error")
+            except Exception as e:  # noqa: BLE001
+                flash(f"Test failed: {e}", "error")
+        elif action == "tg_chats":
+            token = core.load_state()["notify"]["telegram"]["token"]
+            try:
+                if not token:
+                    raise ValueError("save the bot token first")
+                chats = monitor.telegram_chats(token)
+                if chats:
+                    for cid, name in chats[:10]:
+                        flash(f"Telegram chat {cid}: {name}", "ok")
+                    flash("Copy the right number into Chat ID, then save and send a test.", "ok")
+                else:
+                    flash("No chats yet. Send your bot a message (or add it to the group and post there), then "
+                          "click Find chat ID again.", "error")
+            except Exception as e:  # noqa: BLE001
+                flash(f"Couldn't ask Telegram: {e}", "error")
+        elif action == "check":
+            events = monitor.cycle()
+            flash(f"Checked now: {len(events)} new event(s).", "ok")
+        return redirect(url_for("notifications"))
+    st = core.load_state()
+    return render_template("notifications.html", n=st["notify"], mon=monitor.load_mon(),
+                           interval=monitor.INTERVAL)
+
+
+# --------------------------------------------------------------------------- github
+
+def gh_generate_key():
+    d = os.path.dirname(ghsync.GH_KEY)
+    os.makedirs(d, exist_ok=True)
+    for p in (ghsync.GH_KEY, ghsync.GH_KEY + ".pub"):
+        if os.path.exists(p):
+            os.remove(p)
+    r = subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "oxidized-backups", "-f", ghsync.GH_KEY],
+                       capture_output=True, text=True, timeout=30)
+    if r.returncode:
+        raise RuntimeError(r.stderr.strip() or "ssh-keygen failed")
+    core.own(d, 0o700)
+    core.own(ghsync.GH_KEY, 0o600)
+    core.own(ghsync.GH_KEY + ".pub", 0o644)
+
+
+def gh_pubkey():
+    try:
+        with open(ghsync.GH_KEY + ".pub") as f:
+            return f.read().strip()
+    except FileNotFoundError:
+        return ""
+
+
+def _remote_host(remote):
+    if remote.startswith("ssh://"):
+        user, hostport = remote[6:].split("/", 1)[0].split("@", 1)
+        host, _, port = hostport.partition(":")
+        return user, host, port or "22"
+    user, rest = remote.split("@", 1)
+    return user, rest.split(":", 1)[0], "22"
+
+
+def gh_test(remote):
+    user, host, port = _remote_host(remote)
+    r = subprocess.run(["ssh", *ghsync.ssh_opts(), "-p", port, "-T", f"{user}@{host}"],
+                       capture_output=True, text=True, timeout=40)
+    out = (r.stdout + r.stderr).strip()
+    return "successfully authenticated" in out.lower(), out
+
+
+def gh_hook(cfg):
+    for name, h in ((cfg or {}).get("hooks") or {}).items():
+        if isinstance(h, dict) and h.get("type") == "githubrepo":
+            return name, h
+    return None, None
+
+
+def _remove_oxidized_hook(cfg):
+    """Remove Oxidized's githubrepo hook (other hooks stay). Returns True if there was one."""
+    name, _ = gh_hook(cfg)
+    if not name or cfg is None:
+        return False
+    cfg["hooks"].pop(name)
+    if not cfg["hooks"]:
+        cfg.pop("hooks")
+    core.save_config(cfg)
+    core.restart_oxidized()
+    return True
+
+
+def _set_oxidized_hook(cfg, remote):
+    """Oxidized pushes by itself after every stored config, with the panel's deploy key."""
+    name, _ = gh_hook(cfg)
+    hooks = cfg.get("hooks") if isinstance(cfg.get("hooks"), dict) else {}
+    hooks[name or HOOK_NAME] = {
+        "type": "githubrepo", "events": ["post_store"], "remote_repo": remote,
+        "publickey": f"{core.OX_HOME_DIR}/.ssh/github.pub", "privatekey": f"{core.OX_HOME_DIR}/.ssh/github"}
+    cfg["hooks"] = hooks
+    core.save_config(cfg)
+    core.restart_oxidized()
+
+
+def _record_push(ok, out, how):
+    last = {"at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "ok": ok, "output": out[-3000:],
+            "how": how}
+    core.update_state(lambda st: st.__setitem__("github_last", last))
+    log("github " + how, "ok" if ok else "failed")
+
+
+@app.route("/github", methods=["GET", "POST"])
+@require("admin")
+def github():
+    cfg, err = core.load_config()
+    if request.method == "POST":
+        action = request.form.get("action")
+        remote = request.form.get("remote", "").strip()
+        try:
+            if action == "genkey":
+                gh_generate_key()
+                log("github key generated")
+                flash("New deploy key made. Add the public key below to the repository "
+                      "(on GitHub: Settings → Deploy keys, with write access).", "ok")
+            elif action in ("test", "save", "push", "replace"):
+                if not REMOTE_RE.match(remote):
+                    raise ValueError("Use an SSH address like git@github.com:your-org/network-configs.git")
+                if not os.path.exists(ghsync.GH_KEY):
+                    raise ValueError("Make a deploy key first (step 1).")
+                core.update_state(lambda st: st.__setitem__("github_remote", remote))
+                st = core.load_state()
+                if action == "test":
+                    ok, out = gh_test(remote)
+                    flash(("Connected: " if ok else "Not connected: ") + out[:400], "ok" if ok else "error")
+                elif action in ("push", "replace"):
+                    force = action == "replace"
+                    ok, out = ghsync.push(remote, force=force)
+                    _record_push(ok, out, "replace" if force else "push")
+                    if ok and ghsync.nothing_new(out):
+                        msg = "Everything is up to date: the server already had every config change."
+                    elif ok:
+                        msg = "Replaced the server's history with this one." if force else "Pushed the new changes."
+                    else:
+                        msg = "Push failed; see the output below."
+                    flash(msg, "ok" if ok else "error")
+                else:
+                    mode = request.form.get("mode", "panel")
+                    if mode not in ("panel", "oxidized"):
+                        abort(400)
+                    if cfg is None:
+                        raise ValueError(err)
+                    upd = {"github_mode": mode, "github_auto": mode == "panel"}
+                    if mode == "panel" and "ext_table" in request.form:
+                        default = request.form.get("ext_default", "").strip()
+                        default = default if not default or default.startswith(".") else "." + default
+                        if not ghsync.EXT_RE.match(default):
+                            raise ValueError("Extension for other models: a dot and up to 10 letters, or empty.")
+                        upd.update(github_ext=ghsync.parse_ext_table(request.form.get("ext_table", "")),
+                                   github_ext_default=default)
+                    changed = (st.get("github_synced") or (st.get("github_last") or {}).get("ok")) and (
+                        st.get("github_mode", "panel") != mode
+                        or ("github_ext" in upd and ghsync.ext_table(st) != (upd["github_ext"], upd["github_ext_default"])))
+                    core.update_state(lambda s: s.update(upd))
+                    if mode == "panel":
+                        removed = _remove_oxidized_hook(cfg)
+                        msg = ("Automatic push is on: within a minute of a config change, the panel pushes it."
+                               + (" Oxidized's own hook was removed and Oxidized restarted." if removed else ""))
+                    else:
+                        _set_oxidized_hook(cfg, remote)
+                        msg = ("Oxidized's own push is on and Oxidized restarted: it pushes after every changed "
+                               "config, with plain file names.")
+                    log("github push enabled", f"{mode} {remote}")
+                    if changed:
+                        msg += (" The file names on the server will change, so its history no longer matches: "
+                                "use 'Replace what's on the server' once (or push to a new, empty repository).")
+                    else:
+                        msg += " Use 'Push everything now' once to send the existing history."
+                    flash(msg, "ok")
+            elif action == "disable":
+                core.update_state(lambda st: st.__setitem__("github_auto", False))
+                _remove_oxidized_hook(cfg)
+                log("github push disabled")
+                flash("Automatic push turned off. Nothing on the server was changed.", "ok")
+            else:
+                abort(400)
+        except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            flash(f"{e}", "error")
+        return redirect(url_for("github"))
+
+    st = core.load_state()
+    _name, hook = gh_hook(cfg)
+    mode = st.get("github_mode", "panel")
+    table, default = ghsync.ext_table(st)
+    on = bool(hook) if mode == "oxidized" else bool(st.get("github_auto"))
+    head = ghsync.source_head()
+    sync = {"newest": ghsync.newest_change(),
+            # only the panel's own pushes are tracked; Oxidized's hook pushes without telling the panel
+            "up_to_date": (bool(head) and head == st.get("github_synced")) if mode == "panel" else None}
+    return render_template("github.html", err=err, on=on, mode=mode, ox_hook=hook,
+                           stray_hook=bool(hook) and mode == "panel",
+                           remote=st.get("github_remote") or (hook or {}).get("remote_repo") or "",
+                           pubkey=gh_pubkey(), repo_names=[os.path.basename(r) for r in core.repos()],
+                           last=st.get("github_last"), ext_default=default, sync=sync,
+                           ext_text="\n".join(f"{m} = {e}" for m, e in sorted(table.items())))
+
+
+# --------------------------------------------------------------------------- service
+
+@app.route("/service")
+@require("admin")
+def service():
+    info, error = {}, None
+    try:
+        status, body = core.docker("GET", f"/containers/{core.OX_CONTAINER}/json")
+        if status == 200:
+            j = json.loads(body)
+            info = {"state": j["State"]["Status"], "started": core.local_time(j["State"].get("StartedAt", "")),
+                    "image": j["Config"].get("Image"),
+                    "policy": j["HostConfig"].get("RestartPolicy", {}).get("Name")}
+        else:
+            error = f"Docker returned {status} for container '{core.OX_CONTAINER}'."
+    except OSError as e:
+        error = f"Can't reach the Docker socket at {core.DOCKER_SOCK}: {e}"
+    tail = request.args.get("tail", "300")
+    tail = int(tail) if tail.isdigit() else 300
+    logs = ""
+    if not error:
+        try:
+            _s, body = core.docker("GET", f"/containers/{core.OX_CONTAINER}/logs?stdout=1&stderr=1"
+                                          f"&timestamps=1&tail={min(tail, 5000)}")
+            logs = core.demux_logs(body)
+        except OSError as e:
+            logs = f"(could not read logs: {e})"
+    repo_info = []
+    for repo in core.repos():
+        count = core.git(repo, "rev-list", "--count", "HEAD").stdout.strip() or "0"
+        files = len(core.git(repo, "ls-tree", "-r", "--name-only", "HEAD").stdout.split())
+        repo_info.append({"name": os.path.basename(repo), "commits": count, "files": files})
+    import glob as _glob
+    backups = sorted((os.path.basename(p) for p in _glob.glob(os.path.join(core.DATA_DIR, "config-backups",
+                                                                          "config.*"))), reverse=True)
+    core.clear_waiting_crash()
+    crash = ""
+    crash_file = os.path.join(core.OX_DIR, "crash")
+    if os.path.exists(crash_file):
+        with open(crash_file) as f:
+            crash = f.read()[-8000:]
+    return render_template("service.html", info=info, error=error, logs=logs, tail=tail,
+                           repos=repo_info, backups=backups, crash=crash, problems=core.setup_problems())
+
+
+@app.post("/service/fix-setup")
+@require("admin")
+def service_fix_setup():
+    try:
+        done = core.fix_setup_problems()
+        log("setup fixed", "; ".join(done))
+        flash(("Fixed: " + "; ".join(done) + ". Oxidized restarted.") if done else "Nothing to fix.", "ok")
+    except Exception as e:  # noqa: BLE001
+        flash(f"Fixing failed: {e}", "error")
+    return redirect(url_for("service"))
+
+
+@app.post("/service/restart")
+@require("admin")
+def service_restart():
+    try:
+        core.restart_oxidized()
+        log("oxidized restarted")
+        flash("Oxidized restarted.", "ok")
+    except Exception as e:  # noqa: BLE001
+        flash(f"Restart failed: {e}", "error")
+    return redirect(url_for("service"))
+
+
+@app.post("/service/restore")
+@require("admin")
+def service_restore():
+    name = request.form.get("backup", "")
+    if not re.match(r"^config\.\d{8}-\d{6}$", name):
+        abort(400)
+    with open(os.path.join(core.DATA_DIR, "config-backups", name)) as f:
+        text = f.read()
+    core.write_config_text(text)
+    log("config restored", name)
+    flash(f"Restored {name} (the config it replaced was backed up first). Restart Oxidized to use it.", "ok")
+    return redirect(url_for("service"))
+
+
+@app.post("/service/clear-crash")
+@require("admin")
+def service_clear_crash():
+    crash_file = os.path.join(core.OX_DIR, "crash")
+    if os.path.exists(crash_file):
+        os.remove(crash_file)
+        log("crash report cleared")
+    return redirect(url_for("service"))
+
+
+@app.post("/service/forget-host-keys")
+@require("admin")
+def service_forget_host_keys():
+    host = request.form.get("host", "").strip()
+    if host and not re.match(r"^[A-Za-z0-9.:_-]{1,253}$", host):
+        flash("Enter a device's IP address or host name.", "error")
+        return redirect(url_for("service"))
+    n = runner.forget_host_keys(host or None)
+    log("device ssh keys forgotten", host or "all")
+    flash(f"Forgot {n} saved SSH key(s). The next command run trusts and saves the device's current key.", "ok")
+    return redirect(url_for("service"))
+
+
+@app.get("/healthz")
+def healthz():
+    return jsonify(ok=True)
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)  # noqa: S104

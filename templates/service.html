@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Service <span class="muted small-text">Oxidized Panel {{ version }}</span></h1>
+{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+
+<div class="card">
+  <div class="row between">
+    <h2>Oxidized container</h2>
+    <form method="post" action="{{ url_for('service_restart') }}" class="inline"
+          onsubmit="return confirm('Restart Oxidized? Backups in progress are cut off and retried later.')">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary">Restart Oxidized</button>
+    </form>
+  </div>
+  {% if info %}
+  <dl class="facts">
+    <dt>State</dt><dd><span class="badge {{ 'good' if info.state == 'running' else 'bad' }}">{{ info.state }}</span></dd>
+    <dt>Started</dt><dd>{{ info.started }}</dd>
+    <dt>Image</dt><dd>{{ info.image }}</dd>
+    <dt>Restart policy</dt><dd>{{ info.policy }}{% if info.policy in ('no', '') %} <span class="badge bad">won't come back after a reboot</span>{% endif %}</dd>
+  </dl>
+  {% endif %}
+</div>
+
+{% if problems %}
+<div class="card warn-card">
+  <div class="row between">
+    <h2>Setup check: {{ problems|length }} problem{{ 's' if problems|length > 1 }}</h2>
+    {% if problems|selectattr('fix')|list %}
+    <form method="post" action="{{ url_for('service_fix_setup') }}" class="inline"
+          onsubmit="return confirm('Fix the problems marked with a fix, save Oxidized\'s config (the old one is kept under Restore) and restart Oxidized?')">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary small">Fix these</button>
+    </form>
+    {% endif %}
+  </div>
+  <ul class="problems">
+    {% for p in problems %}
+    <li>{{ p.text }}{% if p.fix %} <span class="muted">Fix: {{ p.fix }}.</span>{% else %} <span class="muted">This one is for you to fix.</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  <p class="muted">Usual after moving an existing Oxidized into the panel's folder. See "Adding the panel to an existing Oxidized" in the README.</p>
+</div>
+{% endif %}
+
+{% if crash and 'no usable nodes' in crash %}
+<div class="card">
+  <h2>Oxidized is waiting for its first device</h2>
+  <p class="muted">Oxidized won't run with an empty device list, so it keeps restarting until there is one. That's
+    normal on a new install. Add devices on <a href="{{ url_for('source') }}">Source &amp; filters</a>; this note goes
+    away once Oxidized is running.</p>
+</div>
+{% elif crash %}
+<div class="card warn-card">
+  <div class="row between">
+    <h2>Oxidized crash report</h2>
+    <form method="post" action="{{ url_for('service_clear_crash') }}" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Clear it</button>
+    </form>
+  </div>
+  <p class="muted">Oxidized wrote this when it last stopped with an error. Clear it once fixed.</p>
+  <pre class="config">{{ crash }}</pre>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Config repositories</h2>
+  {% for r in repos %}<p><code>{{ r.name }}</code>: {{ r.files }} device configs, {{ r.commits }} commits</p>
+  {% else %}<p class="muted">No git repository found yet. One appears after the first successful backup.</p>{% endfor %}
+</div>
+
+<div class="card">
+  <h2>Earlier versions of the Oxidized config</h2>
+  {% if backups %}
+  <form method="post" action="{{ url_for('service_restore') }}" class="row"
+        onsubmit="return confirm('Replace the current config with this saved version?')">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <select name="backup">{% for b in backups %}<option>{{ b }}</option>{% endfor %}</select>
+    <button>Restore</button>
+  </form>
+  {% else %}<p class="muted">The panel keeps a copy every time it changes the config. None yet.</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>Device SSH keys (Run commands)</h2>
+  <p class="muted">The panel remembers each device's SSH key the first time it runs a command there, and refuses to
+    connect if the key later changes. If you replace or reset a device, forget its key here.</p>
+  <form method="post" action="{{ url_for('service_forget_host_keys') }}" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="host" placeholder="IP address or host name; empty = every device" class="mono">
+    <button onclick="return confirm('Forget the saved SSH key(s)?')">Forget</button>
+  </form>
+</div>
+
+<div class="row between">
+  <h2>Logs</h2>
+  <div>
+    {% for t in (100, 300, 1000) %}<a class="button small {{ 'on' if t == tail }}" href="?tail={{ t }}">last {{ t }}</a> {% endfor %}
+    <a class="button small" href="?tail={{ tail }}">refresh</a>
+  </div>
+</div>
+<pre class="config logs">{{ logs }}</pre>
+<script>const l = document.querySelector('.logs'); l.scrollTop = l.scrollHeight;</script>
+{% endblock %}

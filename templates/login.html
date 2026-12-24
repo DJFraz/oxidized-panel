@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Log in · Oxidized Panel{% endblock %}
+{% block body %}
+<div class="card narrow">
+  <h1>Oxidized Panel</h1>
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Username <input name="username" value="{{ username or '' }}" autocomplete="username" autocapitalize="none"
+                           spellcheck="false" required{% if not username %} autofocus{% endif %}></label>
+    <label>Password <input type="password" name="password" autocomplete="current-password" required
+                           {%- if username %} autofocus{% endif %}></label>
+    <button class="primary">Log in</button>
+  </form>
+</div>
+{% endblock %}

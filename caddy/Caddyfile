@@ -1,0 +1,33 @@
+# HTTPS in front of the panel. PANEL_DOMAIN is set in .env.
+#
+# Certificates come from Let's Encrypt through a DNS record (Cloudflare), so the name can point to a private IP
+# and nothing has to be reachable from the internet. Using another DNS provider: change the plugin in
+# caddy/Dockerfile and the "dns" line below (see https://github.com/caddy-dns). If the server IS reachable from
+# the internet on port 80, delete the tls block: Caddy then gets certificates the usual way.
+
+(common) {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+		resolvers 1.1.1.1
+	}
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+		-Server
+	}
+}
+
+# The panel
+{$PANEL_DOMAIN} {
+	import common
+	reverse_proxy oxidized-panel:5000
+}
+
+# Oxidized's own web pages, behind the panel's login (operator role or higher)
+{$PANEL_DOMAIN}:8443 {
+	import common
+	reverse_proxy oxidized-panel:8081
+}

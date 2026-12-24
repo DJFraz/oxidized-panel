@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% from "_restore.html" import restore_help %}
+{% block title %}{{ name }} · Oxidized Panel{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('dashboard') }}">← Devices</a></p>
+<div class="row between">
+  <h1>{{ name }}</h1>
+  <div class="row">
+    {% if have_repo %}<button type="button" onclick="document.getElementById('restoredlg').showModal()">How to restore</button>{% endif %}
+    {% if can('operator') %}
+    <a class="button" href="{{ url_for('commands', names=name) }}">Run command</a>
+    <form method="post" action="{{ url_for('action_next') }}" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="which" value="{{ name }}">
+      <input type="hidden" name="back" value="{{ request.path }}">
+      <button class="primary">Back up now</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if n %}
+<div class="card">
+  <dl class="facts">
+    <dt>IP</dt><dd>{{ n.ip }}</dd>
+    <dt>Model</dt><dd>{{ n.model }}</dd>
+    <dt>Group</dt><dd>{{ n.group }}</dd>
+    <dt>Tags</dt><dd>{% for tg in tags %}<span class="badge">{{ tg }}</span> {% else %}<span class="muted">none</span>{% endfor %}</dd>
+    <dt>Last status</dt><dd><span class="badge {{ 'good' if n._status == 'success' else 'bad' }}">{{ n._status }}</span></dd>
+    <dt>Last run</dt><dd>{{ n._end }}</dd>
+    <dt>Saved versions</dt><dd>{{ versions|length }}</dd>
+  </dl>
+</div>
+{% else %}
+<div class="flash error">Oxidized doesn't list this device right now. Showing what's saved in git.</div>
+{% endif %}
+
+{% if can('admin') %}
+<details class="card" {{ 'open' if ov|length > 2 or ov.has_password or ov.has_enable }}>
+  <summary><b>Device-specific settings</b> {% if ov|length > 2 or ov.has_password or ov.has_enable %}<span class="badge good">set</span>{% endif %}</summary>
+  {% if not using_panel %}<p class="flash error">These only take effect once Oxidized takes its node list from the panel
+    (Source &amp; filters → Point Oxidized at this panel).</p>{% endif %}
+  <p class="muted"><b>Name</b> replaces the sysName for this device. Its config is then saved under the new name: the
+    old file and its history stay in git, so pick names before relying on history.</p>
+  <p class="muted"><b>Tags</b> typed here are added to those from tag rules and LibreNMS groups (Source &amp; filters).</p>
+  <p class="muted">Leave a field blank to use the normal (group, model or default) value. These override
+    everything else for this device only, for backups and for read-only command runs.</p>
+  <form method="post" action="{{ url_for('node_settings', name=name) }}" class="grid3">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Name <input name="name" value="{{ ov.name or '' }}" placeholder="LibreNMS display name" maxlength="100"
+      title="Anything except / \ : * ? &quot; < > |"></label>
+    <label>Tags (comma-separated) <input name="tags" value="{{ ov.tags_text }}" placeholder="north-site, core"></label>
+    <label>Username <input name="username" value="{{ ov.username or '' }}" autocomplete="off"></label>
+    <label>Password {% if ov.has_password %}<span class="muted">(set)</span>{% endif %}
+      <input type="password" name="password" autocomplete="new-password"></label>
+    <label>SSH port <input name="ssh_port" value="{{ ov.ssh_port or '' }}" inputmode="numeric"></label>
+    <label>Enable secret (Cisco-style) {% if ov.has_enable %}<span class="muted">(set)</span>{% endif %}
+      <input type="password" name="enable" autocomplete="new-password"></label>
+    <label>Jump host (user@host) <input name="ssh_proxy" value="{{ ov.ssh_proxy or '' }}"></label>
+    <label>Model override <input name="model" value="{{ ov.model or '' }}" placeholder="e.g. routeros"></label>
+    <label>Group override <input name="group" value="{{ ov.group or '' }}"></label>
+    <label class="check"><input type="checkbox" name="clear_password" value="1"> Remove the password override</label>
+    <label class="check"><input type="checkbox" name="clear_enable" value="1"> Remove the enable secret</label>
+    <div class="row">
+      <button class="primary">Save device settings</button>
+      <button name="action" value="clear" class="danger" onclick="return confirm('Remove all settings for this device?')">Remove all</button>
+    </div>
+  </form>
+</details>
+{% endif %}
+
+{% if versions %}
+<h2>History <span class="muted">({{ versions|length }} version{{ 's' if versions|length != 1 }})</span></h2>
+{% set multi = versions|length > 1 %}
+<form method="get" action="{{ url_for('node_diff', full=full) }}" class="card">
+  {% if multi %}
+  <div class="row between">
+    <p class="muted">Pick an <b>Old</b> and a <b>New</b> version, then click Compare. Or click "what changed" on any row.</p>
+    <button class="primary">Compare selected</button>
+  </div>
+  {% else %}
+  <p class="muted">Only one version is saved so far. Versions are added when the config changes; then you can compare them here.</p>
+  {% endif %}
+  <table>
+    <thead><tr>{% if multi %}<th>Old</th><th>New</th>{% endif %}<th>Date</th><th>Version</th><th></th></tr></thead>
+    <tbody>
+    {% for v in versions %}
+    <tr>
+      {% if multi %}
+      <td><input type="radio" name="old" value="{{ v.oid }}" {{ 'checked' if loop.index == 2 }}></td>
+      <td><input type="radio" name="new" value="{{ v.oid }}" {{ 'checked' if loop.first }}></td>
+      {% endif %}
+      <td>{{ v.date }}</td>
+      <td><code>{{ v.short }}</code></td>
+      <td>
+        <a href="{{ url_for('node_version', full=full, oid=v.oid) }}">view</a> ·
+        {% if not loop.last %}<a href="{{ url_for('node_diff', full=full, new=v.oid) }}">what changed</a> ·{% endif %}
+        <a href="{{ url_for('node_version', full=full, oid=v.oid, download=1) }}">download</a>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if multi %}<button class="primary">Compare selected</button>{% endif %}
+</form>
+{% endif %}
+
+<h2>Current config</h2>
+{% if have_repo %}
+<pre class="config">{{ current }}</pre>
+{% else %}
+<p class="muted">No backup saved for this device yet.</p>
+{% endif %}
+{% if have_repo %}
+<dialog id="restoredlg" class="modal wide">
+  <div class="dlg">
+    <header>
+      <div><h2>Restore {{ name }}</h2>
+        <p class="muted">{{ 'MikroTik RouterOS' if kind == 'routeros' else ('Ubiquiti EdgeOS' if kind == 'edgeos' else 'Pick the device type below') }}
+          · <a href="{{ url_for('help_restore') }}">open as a page</a></p></div>
+      <button type="button" class="icon" onclick="this.closest('dialog').close()" title="Close">✕</button>
+    </header>
+    <div class="body">{{ restore_help(kind, name, (n.ip if n else none), file) }}</div>
+  </div>
+</dialog>
+<script>
+(function () {
+  const d = document.getElementById('restoredlg');
+  d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+})();
+</script>
+{% endif %}
+{% endblock %}

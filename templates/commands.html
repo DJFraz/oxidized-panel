@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Run commands</h1>
+<p class="muted">Runs commands over SSH on the devices you pick, a few at a time, and keeps each device's output in
+Job history. Read-only commands (<code>/export</code>, <code>print</code>) are safe with the backup account. Anything
+that changes config needs the write-capable command account (admins only).</p>
+
+{% if presets %}
+<div class="card">
+  <h2>Presets</h2>
+  <div class="row">
+    {% for pname, p in presets|dictsort %}
+      <a class="button small {{ 'on' if pname == preset_name }}" title="{{ p.description }}"
+         href="{{ url_for('commands', preset=pname, names=preselect|list) }}">{{ pname }}</a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<form method="post" id="runform">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+
+  <div class="card">
+    <div class="page-head">
+      <h2>1. Devices</h2>
+      <span class="selpill" id="selcount">0 selected</span>
+    </div>
+    <div class="pickbar">
+      <input id="filter" type="search" class="grow" placeholder="Search devices by name, IP, model or group" oninput="applyFilter()" autocomplete="off">
+      <select id="f-tag" onchange="applyFilter()" title="Show only devices with this tag">
+        <option value="">Any tag</option>{% for tg in all_tags %}<option value="{{ tg }}">{{ tg }}</option>{% endfor %}
+      </select>
+      <select id="f-group" onchange="applyFilter()" title="Show only this group">
+        <option value="">Any group</option>{% for g in groups %}<option value="{{ g }}">{{ g }}</option>{% endfor %}
+      </select>
+      <select id="f-model" onchange="applyFilter()" title="Show only this model">
+        <option value="">Any model</option>{% for m in models %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+      </select>
+      <label class="check toggle"><input type="checkbox" id="f-sel" onchange="applyFilter()"> Selected only</label>
+    </div>
+    <div class="picklist">
+      <table id="devlist">
+        <thead><tr>
+          <th class="cb"><input type="checkbox" id="pickall" onclick="selectShown(this.checked)" title="Tick or clear every device shown"></th>
+          <th>Name</th><th>Model</th><th>Group</th><th>Tags</th></tr></thead>
+        <tbody>
+        {% for n in nodes %}
+        <tr class="dev {{ 'picked' if n.name in preselect }}" data-group="{{ n.group or '' }}" data-model="{{ n.model or '' }}" data-tags=" {{ tags.get(n.name, [])|join(' ') }} ">
+          <td class="cb"><input type="checkbox" name="names" value="{{ n.name }}" {{ 'checked' if n.name in preselect }}></td>
+          <td><b>{{ n.name }}</b>{% if n.ip and n.ip != n.name %} <span class="muted">{{ n.ip }}</span>{% endif %}</td>
+          <td>{{ n.model }}</td>
+          <td>{{ n.group or '' }}</td>
+          <td>{% for tg in tags.get(n.name, []) %}<span class="badge">{{ tg }}</span> {% endfor %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <p class="muted empty" id="pickempty" hidden>No devices match. Clear the search or filters.</p>
+    </div>
+    <p class="muted small-text" id="pickinfo"></p>
+  </div>
+
+  <div class="card">
+    <h2>2. Commands</h2>
+    <textarea name="command" rows="10" class="mono" spellcheck="false" required
+              placeholder="/system resource print">{{ preset.command or '' }}</textarea>
+    <div class="row">
+      <label class="check"><input type="radio" name="mode" value="script" {{ 'checked' if (preset.mode or 'script') == 'script' }}>
+        Send as one script</label>
+      <label class="check"><input type="radio" name="mode" value="lines" {{ 'checked' if preset.mode == 'lines' }}>
+        Run each line separately</label>
+    </div>
+    <p class="muted help">RouterOS: "one script" runs the whole text in one go, so wrap anything that uses
+      <code>:local</code> in <code>{ }</code>. "Each line" shows every line's output under its own heading.</p>
+  </div>
+
+  <div class="card">
+    <h2>3. Options</h2>
+    <div class="grid3">
+      <label>Job name (optional) <input name="job_name" value="{{ preset_name }}"></label>
+      <label>Devices at a time <input name="threads" value="5" inputmode="numeric"></label>
+      <label>Timeout per device (s) <input name="timeout" value="30" inputmode="numeric"></label>
+    </div>
+    <label class="check"><input type="checkbox" name="stop_on_error" value="1" checked> Stop at the first device that fails or shows an error</label>
+    <label class="check"><input type="checkbox" name="backup_after" value="1"> Back up the devices afterwards</label>
+    <h3>Account</h3>
+    <label class="check"><input type="radio" name="cred" value="backup" checked onchange="credChanged()">
+      Backup account (read-only)</label>
+    {% if can('admin') %}
+    <label class="check"><input type="radio" name="cred" value="push" onchange="credChanged()" {{ 'disabled' if not push_ready }}>
+      Command account (can change config){% if not push_ready %} <span class="muted">(not set up yet: Credentials page)</span>{% endif %}</label>
+    <div id="confirmbox" class="warn-card card" style="display:none">
+      <b>This can change device configs.</b> Type the number of selected devices to confirm:
+      <input name="confirm" size="5" autocomplete="off">
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="row">
+    <button class="primary" name="action" value="run" onclick="return beforeRun()">Run</button>
+  </div>
+
+  {% if can('admin') %}
+  <details class="card">
+    <summary>Save as preset (admins)</summary>
+    <div class="grid3">
+      <label>Preset name <input name="preset_name" value="{{ preset_name }}"></label>
+      <label>Description <input name="description" value="{{ preset.description or '' }}"></label>
+    </div>
+    <div class="row">
+      <button name="action" value="save_preset" formnovalidate>Save preset</button>
+      {% if preset_name %}<button name="action" value="delete_preset" class="danger" formnovalidate
+          data-name="{{ preset_name }}" onclick="return confirm('Delete preset ' + this.dataset.name + '?')">Delete preset</button>{% endif %}
+    </div>
+  </details>
+  {% endif %}
+</form>
+
+<script>
+function rows() { return document.querySelectorAll('#devlist tbody tr.dev'); }
+function box(r) { return r.querySelector('input[type=checkbox]'); }
+function applyFilter() {
+  const q = document.getElementById('filter').value.toLowerCase().trim();
+  const tag = document.getElementById('f-tag').value, grp = document.getElementById('f-group').value;
+  const mdl = document.getElementById('f-model').value, selOnly = document.getElementById('f-sel').checked;
+  let shown = 0;
+  for (const r of rows()) {
+    const ok = (!q || r.textContent.toLowerCase().includes(q)) && (!tag || r.dataset.tags.includes(' ' + tag + ' '))
+      && (!grp || r.dataset.group === grp) && (!mdl || r.dataset.model === mdl) && (!selOnly || box(r).checked);
+    r.hidden = !ok;
+    if (ok) shown++;
+  }
+  document.getElementById('pickempty').hidden = shown > 0;
+  countSel();
+}
+function selectShown(on) { for (const r of rows()) if (!r.hidden) box(r).checked = on; countSel(); }
+function selected() { return Array.from(rows()).filter(r => box(r).checked).length; }
+function countSel() {
+  const all = rows(), n = selected(), shownRows = Array.from(all).filter(r => !r.hidden);
+  const shownSel = shownRows.filter(r => box(r).checked).length;
+  for (const r of all) r.classList.toggle('picked', box(r).checked);
+  const pill = document.getElementById('selcount');
+  pill.textContent = n + ' selected'; pill.classList.toggle('on', n > 0);
+  const pa = document.getElementById('pickall');
+  pa.checked = shownRows.length > 0 && shownSel === shownRows.length;
+  pa.indeterminate = shownSel > 0 && shownSel < shownRows.length;
+  document.getElementById('pickinfo').textContent = shownRows.length === all.length
+    ? `${all.length} devices` : `Showing ${shownRows.length} of ${all.length} devices`;
+}
+document.getElementById('devlist').addEventListener('click', (e) => {
+  const r = e.target.closest('tr.dev');
+  if (!r) return;
+  if (e.target.tagName !== 'INPUT') box(r).checked = !box(r).checked;   // click anywhere on the row
+  if (document.getElementById('f-sel').checked) applyFilter(); else countSel();
+});
+function credChanged() {
+  const push = document.querySelector('input[name=cred][value=push]');
+  const box = document.getElementById('confirmbox');
+  if (box) box.style.display = push && push.checked ? '' : 'none';
+}
+function beforeRun() {
+  const n = selected();
+  if (!n) { alert('Pick at least one device.'); return false; }
+  return confirm('Run on ' + n + ' device(s)?');
+}
+countSel();
+</script>
+{% endblock %}
