@@ -63,6 +63,8 @@ button[disabled] { opacity: .5; cursor: not-allowed; }
 .flash.error { background: var(--bad-bg); border-color: var(--bad-line); }
 
 .runrow { align-items: center; }
+.maptable { width: auto; margin-bottom: 8px; }
+.maptable td { border-bottom: 0; padding: 4px 6px; vertical-align: middle; }
 .acct-sum { color: var(--muted); font-size: 13px; }
 .acct-sum.bad { color: var(--bad); font-weight: 600; }
 

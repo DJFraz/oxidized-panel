@@ -86,6 +86,28 @@ Oxidized. You pick what gets backed up here, with no LibreNMS settings to change
     {% else %}<span class="muted">Nothing loaded from LibreNMS yet.</span>{% endfor %}
   </div>
 
+  <h3>LibreNMS OS → Oxidized model</h3>
+  <p class="muted">When LibreNMS's name for a device's OS isn't an Oxidized model, say which model to use, for
+    example UFiber OLTs (<code>edgeosolt</code>) → <code>edgeos</code>. Applies to extra devices too. A model set on a
+    device's own page still wins.</p>
+  <datalist id="os-seen">{% for o in os_seen %}<option value="{{ o }}">{% endfor %}</datalist>
+  <datalist id="ox-models">{% for m in models %}<option value="{{ m }}">{% endfor %}</datalist>
+  <table class="maptable" id="osmap">
+    <thead><tr><th>LibreNMS OS</th><th></th><th>Oxidized model</th><th></th></tr></thead>
+    <tbody>
+    {% for frm, to in (st.rules.os_map or {})|dictsort %}
+      <tr><td><input name="map_from" value="{{ frm }}" list="os-seen" autocomplete="off"></td><td>→</td>
+        <td><input name="map_to" value="{{ to }}" list="ox-models" autocomplete="off">{% if to not in models %} <span class="badge bad">Oxidized has no such model</span>{% endif %}</td>
+        <td><button type="button" class="small" onclick="this.closest('tr').remove()">Remove</button></td></tr>
+    {% endfor %}
+    <tr><td><input name="map_from" list="os-seen" placeholder="e.g. edgeosolt" autocomplete="off"></td><td>→</td>
+      <td><input name="map_to" list="ox-models" placeholder="e.g. edgeos" autocomplete="off"></td>
+      <td><button type="button" class="small" onclick="this.closest('tr').remove()">Remove</button></td></tr>
+    </tbody>
+  </table>
+  <button type="button" class="small" onclick="const b = document.querySelector('#osmap tbody'), r = b.lastElementChild.cloneNode(true);
+    for (const i of r.querySelectorAll('input')) i.value = ''; for (const s of r.querySelectorAll('.badge')) s.remove(); b.appendChild(r)">Add another</button>
+
   <h3>Never these devices</h3>
   <p class="muted">One per line: the LibreNMS hostname/IP or the device's sysName.</p>
   <textarea name="exclude_hosts" rows="4">{{ st.rules.exclude_hosts|join('\n') }}</textarea>
@@ -123,7 +145,7 @@ Oxidized. You pick what gets backed up here, with no LibreNMS settings to change
   {% for r in preview %}
   <tr class="{{ 'dim' if r.excluded }}">
     <td><b>{{ r.facts.name }}</b>{% if r.facts.sysname and r.facts.sysname != r.facts.name %} <span class="muted">{{ r.facts.sysname }}</span>{% endif %}{% if r.facts.origin == 'manual' %} <span class="badge">extra</span>{% endif %}{% if r.override %} <span class="badge">own settings</span>{% endif %}{% if r.custom %} <span class="badge">custom name</span>{% endif %}{% if r.name_clash %} <span class="badge bad" title="Another device has this name">name clash</span>{% endif %}</td>
-    <td>{{ r.facts.hostname }}</td><td>{{ r.facts.os }}</td>
+    <td>{{ r.facts.hostname }}</td><td>{{ r.facts.os }}{% if r.facts.os_by == 'map' %} <span class="muted" title="Mapped from LibreNMS's OS">from {{ r.facts.src_os }}</span>{% elif r.facts.os_by == 'device' and r.facts.src_os and r.facts.src_os|lower != r.facts.os|lower %} <span class="muted" title="Set on the device's own page">set on device</span>{% endif %}{% if r.facts.os and r.facts.os|lower not in models and not r.excluded %} <span class="badge bad" title="Oxidized will skip this device">Oxidized has no such model</span>{% endif %}</td>
     <td>{{ r.facts.hardware }}</td><td>{{ r.node.group }}</td>
     <td>{% for tg in r.facts.tags %}<span class="badge">{{ tg }}</span> {% endfor %}</td>
     <td>{% if r.excluded %}<span class="badge bad">skip</span> {{ r.excluded }}{% else %}<span class="badge good">back up</span>{% endif %}</td>

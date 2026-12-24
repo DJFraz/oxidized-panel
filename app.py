@@ -26,6 +26,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import core
 import ghsync
 import monitor
+import oxmodels
 import oxweb
 import runner
 from core import dig, put
@@ -957,8 +958,22 @@ def source():
                     e["ip"] = parts[3]
                 extra.append(e)
 
+            os_map = {}
+            for frm, to in zip(request.form.getlist("map_from"), request.form.getlist("map_to")):
+                frm, to = frm.strip().lower(), to.strip().lower()
+                if not frm and not to:
+                    continue
+                if not (frm and to and NAME_RE.match(frm) and NAME_RE.match(to)):
+                    bad.append(f"{frm or '?'} → {to or '?'}")
+                    continue
+                os_map[frm] = to
+                if not oxmodels.is_known(to):
+                    flash(f"Oxidized has no model called '{to}' (map for {frm}); those devices will be skipped by "
+                          "Oxidized until it does.", "error")
+
             def fn(st):
                 r = st["rules"]
+                r["os_map"] = os_map
                 r["include_groups"] = request.form.getlist("include_groups")
                 r["exclude_os"] = request.form.getlist("exclude_os")
                 r["exclude_hosts"] = [h.strip() for h in request.form.get("exclude_hosts", "").splitlines()
@@ -997,7 +1012,7 @@ def source():
     preview, groups, os_seen, error = [], [], set(), None
     try:
         preview = core.compute_nodes(st)
-        os_seen = {r["facts"]["os"] for r in preview if r["facts"]["os"] and r["facts"]["origin"] == "librenms"}
+        os_seen = {r["facts"]["src_os"] for r in preview if r["facts"]["src_os"] and r["facts"]["origin"] == "librenms"}
         if st["librenms_url"] and st["librenms_token"]:
             groups = [g.get("name") for g in core.librenms_get(st, "devicegroups").get("groups", [])]
     except Exception as e:  # noqa: BLE001
@@ -1013,7 +1028,7 @@ def source():
     return render_template("source.html", st=st, preview=preview, groups=groups, os_seen=sorted(os_seen),
                            error=error, using_panel=core.source_is_panel(cfg), src_url=src_url, included=included,
                            rules_text=rules_text, tag_text=tag_text, extra_text=extra_text, fields=core.GROUP_RULE_FIELDS,
-                           panel_url=core.PANEL_SOURCE_URL)
+                           panel_url=core.PANEL_SOURCE_URL, models=oxmodels.known())
 
 
 @app.post("/source/point")

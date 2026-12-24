@@ -276,6 +276,23 @@ assert res["10.255.0.2"]["node"]["hostname"] == "Midhill-core" and res["10.255.0
 assert "name clash" in get("/source")
 core.update_state(lambda s: s["overrides"]["10.255.0.2"].pop("name"))
 post("/source", {**base, "name_by": "hostname", "exclude_hosts": "", "extra_devices": "shop-sw routeros switches 10.9.9.9\nlab1 edgeos"})
+# OS -> model map: applies to LibreNMS and extra devices; the preview shows where a model came from and warns
+post("/source", {**base, "name_by": "hostname", "exclude_hosts": "", "exclude_os": [],
+                 "extra_devices": "shop-sw routeros switches 10.9.9.9\nlab1 edgeos\nolt-9 EdgeOSOLT\nodd-1 nosuchmodel",
+                 "map_from": ["Airfiber", "edgeosolt", "x"], "map_to": ["airos", "edgeos", ""]})
+st = core.load_state(); assert st["rules"]["os_map"] == {"airfiber": "airos", "edgeosolt": "edgeos"}, st["rules"]["os_map"]
+assert any("Ignored line" in m and "x" in m for _, m in flashes()), "half-filled map row reported"
+facts = {r["facts"]["name"]: r["facts"] for r in core.compute_nodes(st)}
+assert facts["olt-9"]["os"] == "edgeos" and facts["olt-9"]["os_by"] == "map" and facts["olt-9"]["src_os"] == "EdgeOSOLT"
+assert facts["10.206.15.42"]["os"] == "airos" and facts["shop-sw"]["os"] == "routeros" and facts["shop-sw"]["os_by"] == "source"
+h = get("/source")
+assert "from EdgeOSOLT" in h and 'value="edgeosolt"' in h and 'list="ox-models"' in h and '<option value="routeros">' in h
+row = h[h.find("<b>odd-1</b>"):]; row = row[:row.find("</tr>")]
+assert "Oxidized has no such model" in row and "Oxidized has no such model" not in h[h.find("<b>shop-sw</b>"):][:600].split("</tr>")[0]
+post("/source", {**base, "name_by": "hostname", "exclude_hosts": "", "extra_devices": "a-1 routeros", "map_from": ["foo"], "map_to": ["notamodel"]})
+assert any("no model called" in m and "notamodel" in m for _, m in flashes())
+post("/source", {**base, "name_by": "hostname", "exclude_hosts": "", "extra_devices": "shop-sw routeros switches 10.9.9.9\nlab1 edgeos"})
+assert core.load_state()["rules"]["os_map"] == {}
 print("3 source + extra devices + device settings ok")
 
 # ---------- credential precedence (backup and push)

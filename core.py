@@ -61,7 +61,8 @@ DEFAULT_STATE = {
     "rules": {"include_groups": [], "exclude_os": [], "exclude_hosts": [], "group_rules": [],
               "name_by": "display",
               "tag_rules": [],              # [{"field","regex","tag"}]: every matching rule adds its tag
-              "lnms_group_tags": False},    # each LibreNMS device group is also a tag   # device name in Oxidized: LibreNMS "display" name, "sysname" or "hostname"
+              "lnms_group_tags": False,     # each LibreNMS device group is also a tag
+              "os_map": {}},                # LibreNMS OS (lower case) -> Oxidized model, e.g. edgeosolt -> edgeos   # device name in Oxidized: LibreNMS "display" name, "sysname" or "hostname"
     "extra_devices": [],         # [{"hostname", "ip", "model", "group"}] not in LibreNMS
     "overrides": {},             # LibreNMS hostname (older: device name) -> {"name","username","password","ssh_port",
                                  #   "enable","ssh_proxy","model","group"}
@@ -620,6 +621,7 @@ def compute_nodes(st, cfg=None):
 
     exclude_hosts = {h.strip().lower() for h in rules["exclude_hosts"] if h.strip()}
     exclude_os = {o.lower() for o in rules["exclude_os"]}
+    os_map = {str(k).lower(): str(v) for k, v in (rules.get("os_map") or {}).items() if k and v}
     compiled = []
     for gr in rules["group_rules"]:
         try:
@@ -648,13 +650,16 @@ def compute_nodes(st, cfg=None):
         ov_key = host if host in st["overrides"] else (auto if auto in st["overrides"] else host)
         ov = _layer(st["overrides"].get(ov_key))
         name = safe_name(ov.get("name") or "") or auto
-        facts = {"hostname": host, "sysname": d.get("sysName") or "", "os": ov.get("model") or n.get("os") or "",
+        src_os = n.get("os") or ""
+        mapped = os_map.get(src_os.lower())
+        facts = {"hostname": host, "sysname": d.get("sysName") or "", "os": ov.get("model") or mapped or src_os,
+                 "src_os": src_os, "os_by": "device" if ov.get("model") else ("map" if mapped else "source"),
                  "ip": n.get("ip") or host, "hardware": d.get("hardware") or "", "location": d.get("location") or "",
                  "origin": origin, "name": name, "display": display_name(d, n) if d else ""}
         if {host.lower(), facts["sysname"].lower(), facts["display"].lower(), name.lower()} & exclude_hosts:
             reason = "excluded by name"
-        elif origin == "librenms" and facts["os"].lower() in exclude_os:
-            reason = f"OS {facts['os']} excluded"
+        elif origin == "librenms" and {facts["os"].lower(), src_os.lower()} & exclude_os:
+            reason = f"OS {src_os or facts['os']} excluded"
         elif origin == "librenms" and include_ids is not None and d.get("device_id") not in include_ids:
             reason = "not in an included LibreNMS group"
         else:
