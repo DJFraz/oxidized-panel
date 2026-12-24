@@ -126,9 +126,14 @@ Oxidized. You pick what gets backed up here, with no LibreNMS settings to change
     Also tag each device with its LibreNMS device groups (e.g. <code>network-devices</code>)</label>
 
   <h3>Extra devices (not in LibreNMS)</h3>
-  <p class="muted">One per line: <code>name model [group] [ip]</code>, e.g. <code>shop-switch routeros switches 10.1.2.3</code>.
-    Always backed up unless listed under "Never these devices".</p>
-  <textarea name="extra_devices" rows="3" class="mono">{{ extra_text }}</textarea>
+  <p>{{ st.extra_devices|length }} extra device{{ 's' if st.extra_devices|length != 1 }}.
+    <a class="button small" href="{{ url_for('extra_devices') }}">Manage extra devices</a>
+    <a class="button small" href="{{ url_for('extra_devices', add=1) }}">Add device</a></p>
+  <details {{ 'open' if bulk_open }}><summary class="muted">Bulk edit as text (advanced)</summary>
+    <p class="muted">One per line: <code>name model [group] [ip]</code>, e.g. <code>shop-switch routeros switches 10.1.2.3</code>.
+      Always backed up unless listed under "Never these devices". Removing a line removes that device.</p>
+    <textarea name="extra_devices" rows="3" class="mono">{{ extra_text }}</textarea>
+  </details>
 
   <div class="row">
     <button>Save and preview</button>

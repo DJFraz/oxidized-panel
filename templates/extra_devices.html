@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="page-head">
+  <h1>Extra devices</h1>
+  <div class="row"><button class="primary" type="button" onclick="openDev()">Add device</button>
+    <a class="button" href="#import" onclick="document.getElementById('import').open = true">Import CSV</a></div>
+</div>
+<p class="muted">Devices that aren't in LibreNMS. They're always backed up (unless listed under "Never these devices" on
+  Source &amp; filters), use the backup account like every other device, and can have their own login.</p>
+
+<table id="extras">
+  <thead><tr><th>Name</th><th>Address</th><th>Model</th><th>Group</th><th>Tags</th><th>Login</th><th>Last backup</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr data-dev="{{ {'orig': r.hostname, 'hostname': r.hostname, 'ip': r.ip or '', 'model': r.model or '', 'group': r.group or '',
+                   'tags': r.tags|join(', '), 'username': r.username, 'ssh_port': r.ssh_port, 'has_password': r.has_password,
+                   'has_enable': r.has_enable}|tojson|forceescape }}">
+    <td><b>{% if r.status %}<a href="{{ url_for('node', full=r.name) }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</b>
+      {% if r.name != r.hostname %}<span class="muted">({{ r.hostname }})</span>{% endif %}</td>
+    <td>{{ r.ip or r.hostname }}</td>
+    <td>{{ r.model }}{% if not r.known %} <span class="badge bad" title="Oxidized skips this device">unknown model</span>{% endif %}</td>
+    <td>{{ r.group or 'default' }}</td>
+    <td>{% for tg in r.tags %}<span class="badge">{{ tg }}</span> {% endfor %}</td>
+    <td>{% if r.username %}{{ r.username }}{% else %}<span class="muted">backup account</span>{% endif %}</td>
+    <td>{% if r.status %}<span class="badge {{ 'good' if r.status == 'success' else 'bad' }}">{{ r.status }}</span>
+      <span class="muted">{{ r.last }}</span>{% else %}<span class="muted">not in Oxidized yet</span>{% endif %}</td>
+    <td class="nowrap"><button type="button" class="small" onclick="openDev(JSON.parse(this.closest('tr').dataset.dev))">Edit</button>
+      <form method="post" action="{{ url_for('extra_remove') }}" class="inline" data-name="{{ r.hostname }}"
+            onsubmit="return confirm('Remove ' + this.dataset.name + '? Its backup history is kept.')">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="hostname" value="{{ r.hostname }}">
+        <button class="small danger">Remove</button></form></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="muted">No extra devices yet. Click <b>Add device</b>.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<details class="card" id="import" {{ 'open' if preview }}>
+  <summary><b>Import CSV</b> <span class="muted">add many devices at once</span></summary>
+  <p class="muted">One device per line: <code>name,address,model,group</code>. Address and group may be empty (the
+    address is then the name; the group is <code>default</code>). A first line <code>name,address,model,group</code>
+    is skipped. You'll see a preview before anything is added.</p>
+  <form method="post" action="{{ url_for('extra_import') }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <textarea name="csvtext" rows="6" class="mono" placeholder="shop-switch,10.1.2.3,routeros,switches&#10;olt-3,10.1.2.4,edgeos,fiber">{{ preview.text if preview else '' }}</textarea>
+    <div class="row"><label>or a file <input type="file" name="csvfile" accept=".csv,text/csv,text/plain"></label>
+      <button name="action" value="preview">Preview</button></div>
+    {% if preview %}
+    {% set ok = preview.rows|selectattr('errors', 'equalto', [])|list %}
+    <h3>Preview: {{ ok|length }} to add, {{ preview.rows|length - ok|length }} with errors</h3>
+    <table>
+      <thead><tr><th>Line</th><th>Name</th><th>Address</th><th>Model</th><th>Group</th><th>Result</th></tr></thead>
+      <tbody>
+      {% for r in preview.rows %}
+      <tr class="{{ 'dim' if r.errors }}"><td>{{ r.line }}</td><td>{{ r.device.hostname }}</td><td>{{ r.device.ip or r.device.hostname }}</td>
+        <td>{{ r.device.model }}</td><td>{{ r.device.group or 'default' }}</td>
+        <td>{% if r.errors %}<span class="badge bad">skip</span> {{ r.errors|join(' ') }}{% else %}<span class="badge good">add</span>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if ok %}<div class="row"><button class="primary" name="action" value="import">Add {{ ok|length }} device(s)</button></div>{% endif %}
+    {% endif %}
+  </form>
+</details>
+
+<dialog id="devdlg" class="modal">
+  <form method="post" action="{{ url_for('extra_save') }}" id="devform">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="orig">
+    <header><div><h2 id="devtitle">Add device</h2><p class="muted" id="devsub">Backed up by Oxidized as soon as it's saved.</p></div>
+      <button type="button" class="icon" onclick="document.getElementById('devdlg').close()" title="Close">✕</button></header>
+    <div class="body">
+      <section>
+        <div class="grid2">
+          <label>Name <input name="hostname" required maxlength="100" pattern="[A-Za-z0-9_.\-]+" title="Letters, digits, - _ and . only" autocomplete="off" placeholder="e.g. shop-switch"></label>
+          <label>Address <input name="ip" maxlength="253" autocomplete="off" placeholder="IP or host name; blank = the name"></label>
+          <label>Model <input name="model" required autocomplete="off" placeholder="e.g. routeros"></label>
+          <label>Group <input name="group" autocomplete="off" placeholder="default"></label>
+          <label class="wide">Tags <input name="tags" autocomplete="off" placeholder="comma-separated, e.g. north-site, core"></label>
+        </div>
+        <p class="muted help" id="renamenote" hidden>Changing the name starts a new backup file under the new name; the
+          old file and its history stay.</p>
+      </section>
+      <details class="more"><summary>More: own login, enable, SSH port</summary>
+        <p class="muted help">Leave blank to use the backup account from the Credentials page (by model, group or
+          default). A blank password or enable keeps the current one.</p>
+        <div class="grid2">
+          <label>Username <input name="username" autocomplete="off"></label>
+          <label>Password <span class="muted" id="pwset"></span><input type="password" name="password" autocomplete="new-password"></label>
+          <label>Enable password <span class="muted" id="enset"></span><input type="password" name="enable" autocomplete="new-password"></label>
+          <label>SSH port <input name="ssh_port" inputmode="numeric" placeholder="22" autocomplete="off"></label>
+        </div>
+        <label class="check"><input type="checkbox" name="clear_password" value="1"> Remove its own password</label>
+        <label class="check"><input type="checkbox" name="clear_enable" value="1"> Remove its enable password</label>
+      </details>
+      <p id="testres" class="muted" hidden></p>
+    </div>
+    <footer>
+      <button type="button" onclick="testDev()">Test connection</button>
+      <div class="row"><button type="button" onclick="document.getElementById('devdlg').close()">Cancel</button>
+        <button class="primary" id="devsave">Add device</button></div>
+    </footer>
+  </form>
+</dialog>
+
+<script src="{{ url_for('static', filename='suggest.js') }}"></script>
+<script>
+const dlg = document.getElementById('devdlg'), fm = document.getElementById('devform');
+suggest(fm.model, {{ model_items|tojson }});
+suggest(fm.group, {{ group_items|tojson }});
+suggest(fm.tags, {{ tag_items|tojson }}, {multi: true});
+function openDev(d) {
+  fm.reset(); d = d || {};
+  for (const k of ['orig', 'hostname', 'ip', 'model', 'group', 'tags', 'username', 'ssh_port']) fm[k].value = d[k] || '';
+  const edit = !!d.orig;
+  document.getElementById('devtitle').textContent = edit ? 'Edit ' + d.orig : 'Add device';
+  document.getElementById('devsave').textContent = edit ? 'Save' : 'Add device';
+  document.getElementById('pwset').textContent = d.has_password ? '(set)' : '';
+  document.getElementById('enset').textContent = d.has_enable ? '(set)' : '';
+  fm.querySelector('details.more').open = !!(d.username || d.ssh_port || d.has_password || d.has_enable);
+  document.getElementById('renamenote').hidden = true;
+  document.getElementById('testres').hidden = true;
+  dlg.showModal(); fm.hostname.focus();
+}
+fm.hostname.addEventListener('input', () => {
+  document.getElementById('renamenote').hidden = !fm.orig.value || fm.hostname.value === fm.orig.value;
+});
+dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+async function testDev() {
+  const res = document.getElementById('testres');
+  res.hidden = false; res.className = 'muted'; res.textContent = 'Connecting…';
+  try {
+    const r = await fetch('{{ url_for('extra_test') }}', {method: 'POST', body: new FormData(fm)});
+    const j = await r.json();
+    res.className = j.ok ? 'good-text' : 'bad-text'; res.textContent = j.message;
+  } catch (e) { res.className = 'bad-text'; res.textContent = 'Test failed: ' + e.message; }
+}
+{% if open_add %}openDev();{% endif %}
+</script>
+{% endblock %}

@@ -26,6 +26,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import core
 import ghsync
 import monitor
+import extra_devices
 import oxmodels
 import oxweb
 import runner
@@ -1054,7 +1055,9 @@ def source():
     included = sum(1 for r in preview if not r["excluded"])
     rules_text = "\n".join(f"{g['field']} {g['regex']} {g['group']}" for g in st["rules"]["group_rules"])
     tag_text = "\n".join(f"{g['field']} {g['regex']} {g['tag']}" for g in st["rules"].get("tag_rules", []))
-    extra_text = "\n".join(" ".join(x for x in (e["hostname"], e.get("model", ""), e.get("group", ""), e.get("ip", ""))
+    # positional: a device with an address but no group gets "default", or the address would read back as a group
+    extra_text = "\n".join(" ".join(x for x in (e["hostname"], e.get("model", ""),
+                                                e.get("group") or ("default" if e.get("ip") else ""), e.get("ip", ""))
                                     if x) for e in st["extra_devices"])
     return render_template("source.html", st=st, preview=preview, groups=groups, os_seen=sorted(os_seen),
                            error=error, using_panel=core.source_is_panel(cfg), src_url=src_url, included=included,
@@ -1678,6 +1681,9 @@ def service_forget_host_keys():
 @app.get("/healthz")
 def healthz():
     return jsonify(ok=True)
+
+
+extra_devices.register(app, require, log, refresh_tags, _model_items)
 
 
 if __name__ == "__main__":

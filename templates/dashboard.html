@@ -4,6 +4,7 @@
   <h1>Devices <span class="muted">({{ nodes|length }})</span></h1>
   <div class="toolbar">
     <span class="muted small-text" id="updated"></span>
+    {% if can('admin') %}<a class="button" href="{{ url_for('extra_devices', add=1) }}" title="Add a device that isn't in LibreNMS">+ Add device</a>{% endif %}
     <div class="btn-group">
       <button type="button" id="refbtn" class="refresh" onclick="cycleRefresh()"
               title="Click to refresh now and change how often the list updates: Off, 1s, 10s, 30s or Auto (fast while statuses change, slow when quiet)">⟳ <span id="reflabel">Off</span></button>

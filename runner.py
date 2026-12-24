@@ -134,6 +134,22 @@ def forget_host_keys(host=None):
         return len(gone)
 
 
+def ssh_test(host, port, username, password, timeout=10):
+    """Log in over SSH and out again, to check an address and account before a device is added. Raises on failure."""
+    client = paramiko.SSHClient()
+    with _hk_lock:
+        if os.path.exists(KNOWN_HOSTS):
+            client.get_host_keys().load(KNOWN_HOSTS)
+    client.set_missing_host_key_policy(_RememberFirstKey())
+    try:
+        client.connect(host, port=int(port or 22), username=username, password=password, look_for_keys=False,
+                       allow_agent=False, timeout=timeout, banner_timeout=timeout, auth_timeout=timeout)
+    except paramiko.BadHostKeyException:
+        raise RuntimeError(f"{host}'s SSH key has changed since the panel first connected.") from None
+    finally:
+        client.close()
+
+
 def ssh_run(host, port, username, password, command, mode, timeout):
     """Run a command (or each line separately) over one SSH connection. Returns the combined output."""
     client = paramiko.SSHClient()

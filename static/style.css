@@ -65,6 +65,11 @@ button[disabled] { opacity: .5; cursor: not-allowed; }
 .runrow { align-items: center; }
 .maptable { width: auto; margin-bottom: 8px; }
 .span3 { grid-column: 1 / -1; }
+.good-text { color: var(--good); font-weight: 600; }
+.bad-text { color: var(--bad); font-weight: 600; }
+.nowrap { white-space: nowrap; }
+dialog.modal details.more { padding: 10px 0 6px; border-top: 1px solid var(--line); }
+dialog.modal details.more > summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
 .suggest { position: absolute; z-index: 50; background: var(--card); border: 1px solid var(--line); border-radius: 8px;
            box-shadow: 0 6px 18px rgba(0, 0, 0, .14); max-height: 260px; overflow-y: auto; padding: 4px 0; }
 .suggest .opt { padding: 5px 12px; cursor: pointer; display: flex; justify-content: space-between; gap: 16px;

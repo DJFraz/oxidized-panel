@@ -56,6 +56,7 @@ document.addEventListener('keydown', function (e) {
     {% if can('admin') %}
     <h4>Admin</h4>
     <a href="{{ url_for('source') }}" class="{{ 'on' if ep == 'source' }}">Source &amp; filters</a>
+    <a href="{{ url_for('extra_devices') }}" class="{{ 'on' if ep == 'extra_devices' }}">Extra devices</a>
     <a href="{{ url_for('credentials') }}" class="{{ 'on' if ep == 'credentials' }}">Credentials</a>
     <a href="{{ url_for('notifications') }}" class="{{ 'on' if ep == 'notifications' }}">Notifications</a>
     <a href="{{ url_for('github') }}" class="{{ 'on' if ep == 'github' }}">GitHub</a>

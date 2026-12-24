@@ -708,4 +708,56 @@ assert subprocess.run(["git", "--git-dir", REPO, "show", "HEAD~1:default/10.20.0
 assert "Files with no current device (1)" in get("/changes")
 assert any("removed files with no current device" in l for l in open(S + "/data/audit.log"))
 print("12 left-over files ok")
+# ---------- extra devices page: existing ones carry over unchanged; add, check, rename, remove, test, CSV import
+before = [dict(e) for e in core.load_state()["extra_devices"]]
+core.update_state(lambda s: s["extra_devices"].append({"hostname": "old-sw", "model": "routeros", "ip": "10.77.0.1"}))
+core.update_state(lambda s: s["overrides"].__setitem__("old-sw", {"tags": ["legacy"], "username": "olduser", "password": "oldpw"}))
+h = get("/extra-devices")
+assert "<b>old-sw</b>" in h or ">old-sw</a></b>" in h, h[h.find("<tbody>"):][:500]
+assert "10.77.0.1" in h and "olduser" in h and "legacy" in h and "oldpw" not in h, "existing device shown with its settings, no secrets"
+assert core.load_state()["extra_devices"] == before + [{"hostname": "old-sw", "model": "routeros", "ip": "10.77.0.1"}], "viewing changes nothing"
+get("/extra-devices", 403, cl=op2)
+def fl_after(): return flashes()
+post("/extra-devices/save", {"hostname": "new sw", "model": "routeros"}); assert any("no spaces" in m for _, m in fl_after())
+post("/extra-devices/save", {"hostname": "new-sw", "model": "nosuch"}); assert any("no model called" in m for _, m in fl_after())
+post("/extra-devices/save", {"hostname": "new-sw", "model": "routeros", "ip": "10.77.0.1"}); assert any("already uses the address" in m for _, m in fl_after())
+post("/extra-devices/save", {"hostname": "old-sw", "model": "routeros"}); assert any("already called old-sw" in m for _, m in fl_after())
+post("/extra-devices/save", {"hostname": "new-sw", "model": "RouterOS", "ip": "10.77.0.2", "group": "switches", "tags": "Core, north",
+                             "username": "u1", "password": "p1", "ssh_port": "2200"})
+st = core.load_state()
+assert {"hostname": "new-sw", "model": "routeros", "ip": "10.77.0.2", "group": "switches"} in st["extra_devices"]
+assert st["overrides"]["new-sw"] == {"tags": ["core", "north"], "username": "u1", "password": "p1", "ssh_port": 2200}
+n = {r["node"]["hostname"]: r["node"] for r in core.compute_nodes(st, core.load_config()[0])}["new-sw"]
+assert n["ip"] == "10.77.0.2" and n["group"] == "switches" and n["username"] == "u1" and n["ssh_port"] == 2200
+# edit: blank password keeps it; rename moves its settings
+post("/extra-devices/save", {"orig": "new-sw", "hostname": "new-sw2", "model": "routeros", "ip": "10.77.0.2", "group": "switches", "tags": "core", "username": "u1"})
+st = core.load_state(); assert "new-sw" not in st["overrides"] and st["overrides"]["new-sw2"]["password"] == "p1" and st["overrides"]["new-sw2"]["tags"] == ["core"]
+_f = fl_after(); assert any("start a new file" in m for _, m in _f), _f
+assert [e["hostname"] for e in st["extra_devices"]].count("new-sw2") == 1 and "new-sw" not in [e["hostname"] for e in st["extra_devices"]]
+# test connection: the fake SSH server
+r = c.post("/extra-devices/test", data={"csrf": T, "hostname": "t1", "ip": "127.0.0.1", "model": "routeros", "username": "devuser", "password": "devpw", "ssh_port": str(SSHP)}).get_json()
+assert r["ok"] and "as devuser" in r["message"], r
+r = c.post("/extra-devices/test", data={"csrf": T, "hostname": "t1", "ip": "127.0.0.1", "model": "routeros", "username": "devuser", "password": "wrong", "ssh_port": str(SSHP)}).get_json()
+assert not r["ok"] and "Authentication" in r["message"], r
+# CSV: preview first, then only the good lines are added
+csvtext = "name,address,model,group\ncsv-1,10.77.1.1,routeros,switches\ncsv-2,,edgeos,\nbad one,10.77.1.3,routeros,\ncsv-1,10.77.1.4,routeros,\ncsv-5,10.77.1.5,nosuch,"
+post("/extra-devices/import", {"csvtext": csvtext, "action": "preview"})
+h = get("/extra-devices"); assert "Preview: 2 to add, 3 with errors" in h and "Add 2 device(s)" in h, h[h.find("Preview"):][:300]
+assert "csv-1" not in [e["hostname"] for e in core.load_state()["extra_devices"]], "preview adds nothing"
+post("/extra-devices/import", {"csvtext": csvtext, "action": "import"})
+names = [e["hostname"] for e in core.load_state()["extra_devices"]]
+assert names.count("csv-1") == 1 and "csv-2" in names and "csv-5" not in names and "bad one" not in names
+assert any("Added 2 device(s). 3 line(s)" in m for _, m in fl_after())
+# the text bulk edit on Source & filters keeps an address without a group as an address
+h = get("/source"); txt = h[h.find('name="extra_devices"'):]; txt = txt[txt.find(">") + 1:txt.find("</textarea>")]
+assert "old-sw routeros default 10.77.0.1" in txt, txt
+post("/source", {"form": "rules", "name_by": "hostname", "extra_devices": txt.replace("&#39;", "'")})
+assert {"hostname": "old-sw", "model": "routeros", "group": "default", "ip": "10.77.0.1"} in core.load_state()["extra_devices"]
+# remove: gone with its settings; history isn't touched
+post("/extra-devices/remove", {"hostname": "new-sw2"})
+st = core.load_state(); assert "new-sw2" not in [e["hostname"] for e in st["extra_devices"]] and "new-sw2" not in st["overrides"]
+assert any("history is kept" in m for _, m in fl_after())
+post("/extra-devices/remove", {"hostname": "csv-1"}, 403, cl=op2, tok=OT2)
+assert "+ Add device" in get("/") and "+ Add device" not in get("/", cl=op2) and "openDev();" in get("/extra-devices?add=1")
+print("13 extra devices ok")
 print("ALL PANEL TESTS PASSED")
