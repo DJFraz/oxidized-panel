@@ -463,4 +463,8 @@ document.addEventListener('DOMContentLoaded', () => {
   showMode(); schedule();
 });
 </script>
+{% if can('admin') %}
+<script src="{{ url_for('static', filename='suggest.js') }}"></script>
+<script>suggest(document.getElementById('tagin'), {{ tag_items|tojson }}, {onPick: () => addTagsFromInput()});</script>
+{% endif %}
 {% endblock %}

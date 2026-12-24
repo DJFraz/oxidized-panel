@@ -135,4 +135,6 @@
 })();
 </script>
 {% endif %}
+<script src="{{ url_for('static', filename='suggest.js') }}"></script>
+<script>{ const t = document.querySelector('input[name=tags]'); if (t) suggest(t, {{ tag_items|tojson }}, {multi: true}); }</script>
 {% endblock %}

@@ -351,6 +351,7 @@ def dashboard():
                 "group": n.get("group") or "", "model": n.get("model") or ""}
     problems = core.setup_problems() if can("admin") else []
     return render_template("dashboard.html", nodes=nodes, counts=counts, tags=tags, devinfo=devinfo, problems=problems,
+                           tag_items=core.tag_items() if can("admin") else [],
                            setup=setup if not nodes and not setup["ready"] else None)
 
 
@@ -511,7 +512,7 @@ def node(full):
     kind, ext = device_kind(name, (n or {}).get("model"))
     return render_template("node.html", full=full, n=n, name=name, versions=versions, current=current,
                            kind=kind, file=f"{name}-{versions[0]['short']}{ext}" if versions else f"{name}{ext}",
-                           tags=core.tags_by_name().get(name, []),
+                           tags=core.tags_by_name().get(name, []), tag_items=core.tag_items(),
                            have_repo=bool(repo), ov=ov, using_panel=core.source_is_panel(cfg))
 
 

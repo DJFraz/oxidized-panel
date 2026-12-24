@@ -557,6 +557,13 @@ post("/node-settings/10.20.0.1", {"tags": "", "username": ""}); assert "tower" n
 post("/node-settings/10.20.0.1", {"tags": "tower", "username": ""})
 post("/node-settings/10.20.0.1", {"tags": "tower", "name": "Aspen-Twr", "username": ""})   # rename keeps tags
 assert core.tags_by_name()["Aspen-Twr"] == ["network-devices", "tower"], core.tags_by_name()
+# tags already in use are suggested, most used first, with how many devices have them
+items = core.tag_items(); assert ["network-devices", "3 devices"] in items and ["tower", "1 device"] in items, items
+assert items == sorted(items, key=lambda x: (-int(x[1].split()[0]), x[0]))
+h = get("/node/Aspen-Twr"); assert "suggest.js" in h and '["tower", "1 device"]' in h and "{multi: true}" in h
+h = get("/"); assert "suggest(document.getElementById('tagin')" in h and '"tower"' in h
+assert "suggest(" not in get("/", cl=op), "the tag editor is for admins"
+assert c.get("/static/suggest.js").status_code == 200
 print("8b tags ok")
 j = vw.get("/nodes-status.json").get_json(); assert {x["name"] for x in j} == {"10.20.0.1", "10.255.0.2"} and j[0]["status"] in ("success", "no_connection"), j
 assert A.app.test_client().get("/nodes-status.json").status_code == 302      # needs a login

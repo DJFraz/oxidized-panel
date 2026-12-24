@@ -753,6 +753,15 @@ def tags_by_name():
     return {n["hostname"]: n.get("_tags", []) for n in cached_source() or [] if n.get("hostname")}
 
 
+def tag_items():
+    """[[tag, "N devices"], ...] for tag suggestions, most used first."""
+    counts = {}
+    for tags in tags_by_name().values():
+        for t in tags:
+            counts[t] = counts.get(t, 0) + 1
+    return [[t, f"{n} device{'s' if n != 1 else ''}"] for t, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
+
+
 def override_key(st, name):
     """Where a device's own settings are stored: its LibreNMS hostname if known, else its Oxidized name."""
     if name in st["overrides"]:
