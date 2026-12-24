@@ -304,6 +304,18 @@ assert core.resolve_access(cfg, st, "10.20.0.1", "RouterOS", "default", "push") 
 assert core.resolve_access(cfg, st, "x", "routeros", "switches", "push")["username"] == "swpush"
 assert core.resolve_access(cfg, st, "x", "routeros", "switches")["vars"]["ssh_port"] == 2222
 h = get("/credentials"); assert "pushpw" not in h and "swpass" not in h and "secret1" not in h and "pushuser" in h
+# enable per model / per group (backup account): password, "no password" (true), keep, remove
+post("/credentials", {"action": "save", "kind": "models", "name": "EdgeSwitch", "username": "sw", "password": "swpw", "enable": "en-secret"})
+assert core.load_config()[0]["models"]["edgeswitch"]["vars"]["enable"] == "en-secret"
+post("/credentials", {"action": "save", "kind": "models", "name": "edgeswitch", "username": "sw"})       # blank keeps it
+e = core.load_config()[0]["models"]["edgeswitch"]; assert e["vars"]["enable"] == "en-secret" and e["password"] == "swpw"
+assert core.resolve_access(core.load_config()[0], core.load_state(), "x", "edgeswitch", "default")["vars"]["enable"] == "en-secret"
+post("/credentials", {"action": "save", "kind": "groups", "name": "switches", "username": "sw2", "enable_nopass": "1"})
+assert core.load_config()[0]["groups"]["switches"]["vars"]["enable"] is True
+h = get("/credentials"); assert "en-secret" not in h and "password set" in h and "no password" in h and '<option value="routeros">' in h
+post("/credentials", {"action": "save", "kind": "models", "name": "edgeswitch", "username": "sw", "clear_enable": "1"})
+assert "vars" not in core.load_config()[0]["models"]["edgeswitch"], "empty vars removed"
+post("/credentials", {"action": "delete", "kind": "models", "name": "edgeswitch"}); post("/credentials", {"action": "delete", "kind": "groups", "name": "switches"})
 post("/credentials", {"action": "push_delete", "kind": "groups", "name": "switches"}); assert "switches" not in core.load_state()["push_creds"]["groups"]
 print("4 credentials ok")
 

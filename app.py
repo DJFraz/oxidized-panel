@@ -1084,6 +1084,16 @@ def _apply_entry(section, name, lower=False):
     return name, entry
 
 
+def _set_var(entry, key, value):
+    """Set or (value None) remove one of Oxidized's vars in a models/groups entry, dropping an empty vars."""
+    if value is not None:
+        put(entry, value, "vars", key)
+    elif isinstance(entry.get("vars"), dict):
+        entry["vars"].pop(key, None)
+        if not entry["vars"]:
+            entry.pop("vars")
+
+
 @app.route("/credentials", methods=["GET", "POST"])
 @require("admin")
 def credentials():
@@ -1130,12 +1140,13 @@ def credentials():
                 else:
                     n2, entry = _apply_entry(section, name, lower=(kind == "models"))
                     port = int_field("ssh_port", lo=1, hi=65535)
-                    if port:
-                        put(entry, port, "vars", "ssh_port")
-                    elif isinstance(entry.get("vars"), dict):
-                        entry["vars"].pop("ssh_port", None)
-                        if not entry["vars"]:
-                            entry.pop("vars")
+                    _set_var(entry, "ssh_port", port or None)
+                    if request.form.get("clear_enable"):
+                        _set_var(entry, "enable", None)
+                    elif request.form.get("enable_nopass"):
+                        _set_var(entry, "enable", True)            # Oxidized: run enable, no password asked
+                    elif request.form.get("enable"):
+                        _set_var(entry, "enable", request.form["enable"])
                     section[n2] = entry
                 cfg[kind] = section
                 if not section:
@@ -1157,8 +1168,10 @@ def credentials():
         out = []
         for name, e in sorted((section or {}).items()):
             e = e if isinstance(e, dict) else {}
+            en = dig(e, "vars", "enable", default=None)
             out.append({"name": name, "username": e.get("username", ""), "has_password": bool(e.get("password")),
                         "ssh_port": dig(e, "vars", "ssh_port", default=""),
+                        "enable": "" if en in (None, False, "") else ("no password" if en is True else "password set"),
                         "other": sorted(k for k in e if k not in ("username", "password", "vars"))})
         return out
 
@@ -1166,7 +1179,7 @@ def credentials():
     pc = st["push_creds"]
     g = {"username": (cfg or {}).get("username", ""), "has_password": bool((cfg or {}).get("password")),
          "ssh_port": dig(cfg or {}, "vars", "ssh_port", default="")}
-    return render_template("credentials.html", err=err, g=g,
+    return render_template("credentials.html", err=err, g=g, all_models=oxmodels.known(),
                            models=rows((cfg or {}).get("models")) if cfg else [],
                            groups=rows((cfg or {}).get("groups")) if cfg else [],
                            pd={"username": pc["default"].get("username", ""),
