@@ -84,11 +84,29 @@ document.addEventListener('keydown', function (e) {
 <button type="button" id="theme-btn" class="theme theme-float" onclick="cycleTheme()" title="Theme">◐ Auto</button>
 {% endif %}
 <main>
-  {% with msgs = get_flashed_messages(with_categories=true) %}
-    {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
-  {% endwith %}
   {% block body %}{% endblock %}
 </main>
+{# Messages after an action: pop up bottom right. Success/info close by themselves; errors stay until closed. #}
+{% with msgs = get_flashed_messages(with_categories=true) %}{% if msgs %}
+<div id="toasts" aria-live="polite">
+  {% for cat, m in msgs %}<div role="{{ 'alert' if cat == 'error' else 'status' }}" class="flash {{ cat }}">{{ m }}<button type="button" class="toast-x" title="Close" aria-label="Close" onclick="closeToast(this.parentNode)">✕</button></div>{% endfor %}
+</div>
+<script>
+function closeToast(el) {
+  if (!el || el.classList.contains('out')) return;
+  el.classList.add('out');
+  setTimeout(() => el.remove(), 250);
+}
+for (const t of document.querySelectorAll('#toasts .flash')) {
+  if (t.classList.contains('error')) continue;          // errors wait for the user
+  let left = 6000, start = Date.now(), timer;
+  const run = () => { start = Date.now(); timer = setTimeout(() => closeToast(t), left); };
+  t.addEventListener('mouseenter', () => { clearTimeout(timer); left -= Date.now() - start; });
+  t.addEventListener('mouseleave', run);               // pause while the pointer is on it
+  run();
+}
+</script>
+{% endif %}{% endwith %}
 {% if user %}</div>{% endif %}
 </body>
 </html>

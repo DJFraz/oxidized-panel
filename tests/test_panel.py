@@ -195,6 +195,12 @@ print("1 login + dashboard ok")
 post("/users", {"action": "save", "name": "op", "role": "operator", "password": "operator-pass-1"})
 post("/users", {"action": "save", "name": "view", "role": "viewer", "password": "viewer-pass-12"})
 post("/users", {"action": "save", "name": "weak", "role": "viewer", "password": "short"}); assert any("12 characters" in m for _, m in flashes())
+# messages pop up bottom right, after the page body; errors don't close by themselves, others do
+post("/users", {"action": "save", "name": "weak", "role": "viewer", "password": "short"})
+h = get("/account")
+assert h.find('<div id="toasts"') > h.find("</main>") > 0 and 'role="alert" class="flash error"' in h, h[h.find("</main>"):][:400]
+assert 'aria-label="Close"' in h and "classList.contains('error')) continue" in h
+assert '<div id="toasts"' not in get("/account"), "shown once"
 post("/users", {"action": "delete", "name": "admin", "role": "admin"}); assert any("delete yourself" in m for _, m in flashes())
 post("/users", {"action": "save", "name": "admin", "role": "viewer"}); assert any("admin role away" in m for _, m in flashes())
 op = A.app.test_client(); OT = login(op, "op", "operator-pass-1")
