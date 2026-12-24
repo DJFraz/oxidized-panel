@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased (1.1.0)
+
+Fixes:
+- Run commands: presets keep the account (backup or command), and the page shows which account and user a run
+  logs in as; a warning when commands look like changes but the read-only account is selected (#6).
+- Changes page: list and remove backup files left behind by renamed or removed devices; removal is a commit, so
+  history stays (#7).
+
+New:
+- Extra devices page: add, edit and remove devices with a form (model, group and tag suggestions, own login,
+  Test connection), checks before saving, and CSV import with a preview (#4).
+- Source & filters: map LibreNMS OS names to Oxidized models, e.g. `edgeosolt` → `edgeos` (#1).
+- Easier device type changes: model suggestions on the device page and in the Devices editor, the default model
+  shown, and a warning when Oxidized skips a device for an unknown model (#5).
+- Credentials: enable per model and per group (#2).
+- Older SSH algorithms (host key, key exchange, ciphers, MACs) per device, model or group, without editing the
+  raw config (#3).
+- Tag suggestions when adding tags (#8).
+- Messages after an action pop up in the bottom-right corner; errors stay until closed.
+
 ## 1.0.0 (2026-12-23)
 
 First release. See the README for the full feature list.
