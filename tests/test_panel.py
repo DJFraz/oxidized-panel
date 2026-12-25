@@ -897,4 +897,15 @@ for attack in (m.replace("interval: 60", "interval: " + ph), m + "note: [" + ph 
 try: rawmask.mask("---\n" + "".join("  " * i + f"k{i}:\n" for i in range(300)) + "  " * 300 + "x: 1\n", k); raise AssertionError("deep")
 except rawmask.TooComplex: pass
 print("18 hardening ok")
+# ---------- logging out ends that login for good, even for a copy of the cookie; other logins stay
+def login_client():
+    cl = A.app.test_client(); login(cl, "admin", "admin-password-123"); return cl
+l1, l2 = login_client(), login_client()
+copy = A.app.test_client(); copy.set_cookie("session", l1.get_cookie("session").value)
+assert copy.get("/").status_code == 200
+tk = re.search(r'name="csrf" value="([0-9a-f]+)"', l1.get("/").get_data(as_text=True)).group(1)
+l1.post("/logout", data={"csrf": tk})
+assert copy.get("/").status_code == 302, "a copied cookie stops working after logout"
+assert l2.get("/").status_code == 200, "the user's other logins keep working"
+print("19 logout ok")
 print("ALL PANEL TESTS PASSED")

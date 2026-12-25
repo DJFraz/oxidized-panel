@@ -120,9 +120,43 @@ def save_state(st):
         os.replace(tmp, STATE_FILE)
 
 
+REVOKED_FILE = os.path.join(DATA_DIR, "logged-out.json")
+SESSION_HOURS = 12
+_revoked_lock = threading.Lock()
+
+
+def _revoked():
+    try:
+        with open(REVOKED_FILE) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def revoke_session(sid):
+    """Log out one login for good: the session is a signed browser cookie, so clearing it in the browser isn't
+    enough if it was copied. Kept until the login would have expired anyway."""
+    if not sid:
+        return
+    with _revoked_lock:
+        now = time.time()
+        d = {k: v for k, v in _revoked().items() if v > now}
+        d[sid] = now + SESSION_HOURS * 3600 + 600
+        tmp = REVOKED_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(d, f)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, REVOKED_FILE)
+
+
 def session_matches(sess, user):
-    """A login is valid while the user exists and its password hasn't been changed or reset since."""
-    return bool(user) and sess.get("sv", "") == user.get("sv", "")
+    """A login is valid while the user exists, its password hasn't been changed or reset since, and it wasn't
+    logged out (a copy of a logged-out session cookie is refused)."""
+    if not user or sess.get("sv", "") != user.get("sv", ""):
+        return False
+    sid = sess.get("sid")
+    return not sid or sid not in _revoked()
 
 
 def update_state(fn):

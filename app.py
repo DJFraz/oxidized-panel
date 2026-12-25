@@ -60,7 +60,7 @@ app.secret_key = bootstrap()
 BEHIND_PROXY = os.environ.get("PANEL_BEHIND_PROXY") == "1"   # set when Caddy is the only way in
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
                   SESSION_COOKIE_SECURE=BEHIND_PROXY,      # Caddy serves HTTPS only
-                  PERMANENT_SESSION_LIFETIME=datetime.timedelta(hours=12),
+                  PERMANENT_SESSION_LIFETIME=datetime.timedelta(hours=core.SESSION_HOURS),
                   MAX_CONTENT_LENGTH=4 * 1024 * 1024)     # nothing the panel takes is bigger (CSV import: 1 MB)
 if BEHIND_PROXY:
     # Trust Caddy's X-Forwarded-For/-Proto/-Host: real client IPs in the audit log, https:// links, no :8640.
@@ -193,7 +193,8 @@ def login():
             _login_fails.pop(ip, None)
             session.clear()
             session.permanent = True
-            session.update(user=name, role=u["role"], csrf=secrets.token_hex(16), sv=u.get("sv", ""))
+            session.update(user=name, role=u["role"], csrf=secrets.token_hex(16), sv=u.get("sv", ""),
+                           sid=secrets.token_hex(16))
             core.audit(name, ip, "login")
             return redirect(safe_next(request.args.get("next", "")) or url_for("dashboard"))
         fails += 1
@@ -207,6 +208,7 @@ def login():
 
 @app.post("/logout")
 def logout():
+    core.revoke_session(session.get("sid"))
     session.clear()
     return redirect(url_for("login"))
 
