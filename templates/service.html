@@ -63,7 +63,7 @@
 
 <div class="card">
   <h2>Config repositories</h2>
-  {% for r in repos %}<p><code>{{ r.name }}</code>: {{ r.files }} device configs, {{ r.commits }} commits</p>
+  {% for r in repos %}<p><code>{{ r.name }}</code>: {{ r.files }} device config{{ 's' if r.files != 1 }}, {{ r.commits }} saved change{{ 's' if r.commits != 1 }}</p>
   {% else %}<p class="muted">No git repository found yet. One appears after the first successful backup.</p>{% endfor %}
 </div>
 
@@ -81,9 +81,10 @@
 
 <div class="card">
   <h2>Device SSH keys (Run commands)</h2>
-  <p class="muted">The panel remembers each device's SSH key the first time it runs a command there, and refuses to
-    connect if the key later changes. If you replace or reset a device, forget its key here.</p>
-  <form method="post" action="{{ url_for('service_forget_host_keys') }}" class="row">
+  <p class="muted">The first time the panel runs a command on a device, it remembers that device's SSH key. If the key
+    ever changes, the panel refuses to connect, in case something is pretending to be your device. After you replace
+    or reset a device, its key changes for a good reason: forget the old one here.</p>
+  <form method="post" action="{{ url_for('service_forget_host_keys') }}" class="form-actions">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input name="host" placeholder="IP address or host name; empty = every device" class="mono">
     <button onclick="return confirm('Forget the saved SSH key(s)?')">Forget</button>

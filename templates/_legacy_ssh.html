@@ -1,10 +1,14 @@
-<p class="muted help">Only for devices whose old SSH server Oxidized refuses, e.g. "could not settle on host_key
-  algorithm" with "Their offer: ssh-rsa,ssh-dss". These allow weaker algorithms for {{ legacy_scope }} only; updating
-  the device's firmware is the better fix. Comma-separated, in order of preference; Oxidized adds the algorithms
-  it supports anyway after these. {% if legacy_blank_keeps %}Blank fields keep the current value.{% else %}Blank uses Oxidized's defaults.{% endif %}</p>
-<label class="check"><input type="checkbox" name="legacy_ssh" value="1"> Allow older algorithms (fills in common
-  values: modern first, then ssh-rsa, SHA-1 key exchange, CBC ciphers, hmac-sha1)</label>
-<label class="check"><input type="checkbox" name="legacy_ssh_clear" value="1"> Remove these settings</label>
+<p class="muted help">Only needed when a backup fails because the device's SSH is too old, with an error like
+  <i>could not settle on host_key algorithm</i> and <i>Their offer: ssh-rsa,ssh-dss</i>. This allows weaker
+  algorithms for {{ legacy_scope }} only. Updating the device's firmware is the better fix when you can.</p>
+<div class="checks stack">
+  <label class="check"><input type="checkbox" name="legacy_ssh" value="1"> Allow older algorithms (fills in the
+    fields below with values that work for most old devices)</label>
+  <label class="check"><input type="checkbox" name="legacy_ssh_clear" value="1"> Remove these settings</label>
+</div>
+<p class="muted help">Or fill in the fields yourself: comma-separated names, most preferred first. Oxidized adds the
+  ones it supports anyway after them. {% if legacy_blank_keeps %}Blank fields keep the current value.{% else %}Blank
+  fields use Oxidized's defaults.{% endif %}</p>
 <div class="grid2">
   <label>Host key types <input name="ssh_host_key" value="{{ (lv or {}).ssh_host_key or '' }}" placeholder="e.g. ssh-rsa" autocomplete="off"></label>
   <label>Key exchange <input name="ssh_kex" value="{{ (lv or {}).ssh_kex or '' }}" placeholder="e.g. diffie-hellman-group14-sha1" autocomplete="off"></label>

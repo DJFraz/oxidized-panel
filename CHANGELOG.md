@@ -3,6 +3,8 @@
 ## Unreleased (1.1.0)
 
 Fixes:
+- Every page's forms use one layout (fields in a grid, options under their field, buttons below), and the help
+  text throughout is rewritten to be shorter and plainer.
 - Credentials page tidied: add forms open from an "+ Add" button, each option sits under the field it belongs to, and
   Cancel shows only while editing.
 - Copy buttons (deploy key, recovery codes) work on plain http:// addresses too; before, only over HTTPS.

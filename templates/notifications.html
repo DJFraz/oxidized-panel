@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block body %}
 <h1>Notifications</h1>
-<p class="muted">Every {{ interval }} s the panel checks Oxidized for backups that start failing or work again, and the
-git history for config changes. Events from one check are sent together. The first check after the panel starts
-only records a baseline.</p>
+<p class="muted">Every {{ interval }} seconds the panel looks for backups that started failing, backups that work
+again, and config changes. Everything found in one check goes out in one message. The first check after the panel
+starts only notes how things are, so it never sends anything.</p>
 
 <div class="card">
   <dl class="facts">
@@ -11,11 +11,12 @@ only records a baseline.</p>
     <dt>Last sent</dt><dd>{{ mon.last_sent or 'nothing yet' }}</dd>
     {% if mon.last_error %}<dt>Problem</dt><dd><span class="badge bad">{{ mon.last_error }}</span></dd>{% endif %}
   </dl>
-  <div class="row">
+  <div class="form-actions">
     <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
       <button name="action" value="test">Send a test</button></form>
     <form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
       <button name="action" value="check">Check now</button></form>
+    <span class="muted">Save your settings below before sending a test.</span>
   </div>
   <form method="post" id="tgfind"><input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="action" value="tg_chats"></form>
@@ -26,64 +27,81 @@ only records a baseline.</p>
 
   <div class="card">
     <h2>What to report</h2>
-    <label class="check"><input type="checkbox" name="ev_fail" value="1" {{ 'checked' if n.events.fail }}> A device's backup starts failing</label>
-    <label class="check"><input type="checkbox" name="ev_recover" value="1" {{ 'checked' if n.events.recover }}> A failing backup works again</label>
-    <label class="check"><input type="checkbox" name="ev_change" value="1" {{ 'checked' if n.events.change }}> A device's config changed</label>
-    <label class="check"><input type="checkbox" name="include_diff" value="1" {{ 'checked' if n.include_diff }}> Include the diff in emails and Telegram messages</label>
-    <p class="muted help">Diffs show config lines, including customer names in comments. Leave them out if the
-      messages go outside your team.</p>
+    <div class="checks stack">
+      <label class="check"><input type="checkbox" name="ev_fail" value="1" {{ 'checked' if n.events.fail }}> A device's backup starts failing</label>
+      <label class="check"><input type="checkbox" name="ev_recover" value="1" {{ 'checked' if n.events.recover }}> A failing backup works again</label>
+      <label class="check"><input type="checkbox" name="ev_change" value="1" {{ 'checked' if n.events.change }}> A device's config changed</label>
+      <label class="check"><input type="checkbox" name="include_diff" value="1" {{ 'checked' if n.include_diff }}> Show what changed (the diff) in emails and Telegram messages</label>
+    </div>
+    <p class="muted help">Diffs contain real config lines, including any names in comments. Leave them out if these
+      messages go to people outside your team.</p>
   </div>
 
   <div class="card">
     <h2>Email</h2>
     <label class="check"><input type="checkbox" name="email_enabled" value="1" {{ 'checked' if n.email.enabled }}> Send email</label>
-    <div class="grid3">
-      <label>SMTP server <input name="email_host" value="{{ n.email.host }}" placeholder="smtp-relay.gmail.com"></label>
+    <h4 class="form-section">Mail server</h4>
+    <div class="form-grid">
+      <label>SMTP server <input name="email_host" value="{{ n.email.host }}" placeholder="e.g. smtp-relay.gmail.com"></label>
       <label>Port <input name="email_port" value="{{ n.email.port }}" inputmode="numeric"></label>
       <label>Security
         <select name="email_security">
           {% for v, t in [('starttls','STARTTLS (587)'), ('ssl','SSL/TLS (465)'), ('none','None (25, internal only)')] %}
           <option value="{{ v }}" {{ 'selected' if n.email.security == v }}>{{ t }}</option>{% endfor %}
         </select></label>
-      <label>Username (blank = no login) <input name="email_username" value="{{ n.email.username }}" autocomplete="off"></label>
+      <div class="field">
+        <label>Username <input name="email_username" value="{{ n.email.username }}" autocomplete="off"></label>
+        <p class="muted help">Leave blank if the server needs no login.</p>
+      </div>
       <label>Password {% if n.email.password %}<span class="muted">(set; blank keeps it)</span>{% endif %}
         <input type="password" name="email_password" autocomplete="new-password"></label>
-      <label>From address <input name="email_sender" value="{{ n.email.sender }}"></label>
     </div>
-    <label>To (comma-separated) <input name="email_to" value="{{ n.email.to|join(', ') }}"></label>
+    <h4 class="form-section">Message</h4>
+    <div class="form-grid">
+      <label>From <input name="email_sender" value="{{ n.email.sender }}" placeholder="e.g. backups@example.com"></label>
+      <div class="field wide full">
+        <label>To <input name="email_to" value="{{ n.email.to|join(', ') }}" placeholder="e.g. noc@example.com, you@example.com"></label>
+        <p class="muted help">One or more addresses, separated by commas.</p>
+      </div>
+    </div>
   </div>
 
   <div class="card">
     <h2>Chat webhook</h2>
     <label class="check"><input type="checkbox" name="webhook_enabled" value="1" {{ 'checked' if n.webhook.enabled }}> Post to a webhook</label>
-    <label>Webhook URL <input name="webhook_url" value="{{ n.webhook.url }}" placeholder="Slack, Google Chat, Discord or Mattermost incoming webhook"></label>
-    <p class="muted help">Sends JSON with <code>text</code> (Slack, Google Chat, Mattermost) and <code>content</code> (Discord). No diffs.</p>
+    <label>Webhook URL <input name="webhook_url" value="{{ n.webhook.url }}" placeholder="https://hooks.slack.com/services/…"></label>
+    <p class="muted help">Paste an incoming-webhook address from Slack, Discord, Google Chat or Mattermost. Messages are
+      short summaries without diffs.</p>
   </div>
 
   <div class="card">
     <h2>Telegram</h2>
     <label class="check"><input type="checkbox" name="telegram_enabled" value="1" {{ 'checked' if n.telegram.enabled }}> Send to Telegram</label>
-    <div class="grid3">
+    <ol class="steps muted">
+      <li>In Telegram, message <b>@BotFather</b>, send <code>/newbot</code> and follow the steps. It gives you a bot token.</li>
+      <li>Paste the token below and click <b>Save notification settings</b>.</li>
+      <li>Send your new bot a message, or add it to a group and post something there.</li>
+      <li>Click <b>Find chat ID</b>, copy the number it shows into Chat ID, save again, and send a test.</li>
+    </ol>
+    <div class="form-grid">
       <label>Bot token {% if n.telegram.token %}<span class="muted">(set; blank keeps it)</span>{% endif %}
         <input type="password" name="telegram_token" autocomplete="new-password" placeholder="123456789:ABC-def…"></label>
       <label>Chat ID <input name="telegram_chat_id" value="{{ n.telegram.chat_id }}" placeholder="-1001234567890 or 123456789"></label>
+      <div class="field"><label>&nbsp;<button type="submit" form="tgfind" class="block">Find chat ID</button></label></div>
     </div>
-    <p class="muted help">1. In Telegram, message <b>@BotFather</b>, send <code>/newbot</code> and follow the steps; it
-      gives you the bot token. 2. Paste it above and click Save. 3. Send your new bot a message, or add it to a group
-      and post something there. 4. Click <b>Find chat ID</b> below, copy the number into Chat ID, save, and send a
-      test. Messages include the diff when that's ticked above, cut to Telegram's 4096 characters.</p>
-    <button type="submit" class="small" form="tgfind">Find chat ID</button>
+    <p class="muted help">Long diffs are cut to fit Telegram's 4096-character limit.</p>
   </div>
 
   <div class="card">
     <h2>Uptime Kuma</h2>
     <label class="check"><input type="checkbox" name="kuma_enabled" value="1" {{ 'checked' if n.kuma.enabled }}> Report to an Uptime Kuma push monitor</label>
     <label>Push URL <input name="kuma_url" value="{{ n.kuma.url }}" placeholder="https://status.example.com/api/push/abc123"></label>
-    <p class="muted help">Every check reports <b>up</b> when all backups work and <b>down</b> with the failing devices
-      otherwise. If the panel or Oxidized stops, the pushes stop and Kuma alerts on that too.</p>
+    <p class="muted help">In Uptime Kuma, add a monitor of type <b>Push</b> and paste its URL here. Each check reports
+      <b>up</b> when every backup works, or <b>down</b> with the names of the failing devices. If the panel or Oxidized
+      stops, the reports stop too, and Kuma alerts on that.</p>
   </div>
 
-  <button class="primary">Save notification settings</button>
+  <div class="form-actions"><button class="primary">Save notification settings</button></div>
 </form>
 
 {% if mon.log %}

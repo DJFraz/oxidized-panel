@@ -2,12 +2,16 @@
 {% block body %}
 <h1>Users</h1>
 <div class="card">
+  <h2>Roles</h2>
   <dl class="facts">
-    <dt>viewer</dt><dd>See devices, configs, history, diffs, search, inventory and job output.</dd>
-    <dt>operator</dt><dd>Also: back up now, reload, and run commands with the read-only backup account.</dd>
-    <dt>admin</dt><dd>Everything: settings, credentials, the write-capable command account, users and the audit log.</dd>
+    <dt>viewer</dt><dd>Can look at everything: devices, configs, history, changes, search, inventory and job output.</dd>
+    <dt>operator</dt><dd>A viewer who can also start backups and run commands with the read-only backup account.</dd>
+    <dt>admin</dt><dd>Can do everything, including settings, logins, users, the audit log, and running commands that
+      change configs.</dd>
   </dl>
 </div>
+<div class="card">
+<h2>Users</h2>
 <table>
   <thead><tr><th>User</th><th>Role</th><th>Two-factor</th><th></th></tr></thead>
   <tbody>
@@ -27,24 +31,36 @@
   {% endfor %}
   </tbody>
 </table>
+</div>
 <form method="post" class="card">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="twofactor_policy">
   <h2>Two-factor sign-in</h2>
-  <p class="muted">Each user turns it on on their Account page, with an authenticator app. When it's required, anyone
-    it covers who hasn't set it up is sent straight to set it up after logging in. If someone loses their phone and
-    their recovery codes, Reset it here.</p>
-  <div class="row">
-    <select name="policy">{% for k, label in policies.items() %}<option value="{{ k }}" {{ 'selected' if k == policy }}>{{ label }}</option>{% endfor %}</select>
-    <button class="primary">Save</button>
+  <p class="muted">Each user turns it on from their own Account page, using an authenticator app on their phone.
+    If you make it required, anyone it covers who hasn't set it up is taken to the setup page as soon as they log
+    in. If someone loses both their phone and their recovery codes, click <b>Reset</b> next to their name above.</p>
+  <div class="form-grid">
+    <label>Two-factor sign-in is
+      <select name="policy">{% for k, label in policies.items() %}<option value="{{ k }}" {{ 'selected' if k == policy }}>{{ label }}</option>{% endfor %}</select></label>
   </div>
+  <div class="form-actions"><button class="primary">Save</button></div>
 </form>
-<form method="post" class="card grid3">
+<form method="post" class="card">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="save">
-  <h2 style="grid-column: 1 / -1">Add a user or change one</h2>
-  <label>Username <input name="name" required pattern="[A-Za-z0-9_.\-]+" list="usernames"></label>
-  <datalist id="usernames">{% for name, r in users %}<option value="{{ name }}">{% endfor %}</datalist>
-  <label>Role <select name="role">{% for r in roles %}<option>{{ r }}</option>{% endfor %}</select></label>
-  <label>Password (12+; blank keeps the current one) <input type="password" name="password" autocomplete="new-password"></label>
-  <button class="primary">Save user</button>
+  <h2>Add a user or change one</h2>
+  <p class="muted">To change someone's role or password, enter their username. Changing a password logs them out
+    everywhere.</p>
+  <div class="form-grid">
+    <div class="field">
+      <label>Username <input name="name" required pattern="[A-Za-z0-9_.\-]+" list="usernames" autocomplete="off"></label>
+      <p class="muted help">Letters, digits, dots, dashes and underscores.</p>
+    </div>
+    <datalist id="usernames">{% for name, r in users %}<option value="{{ name }}">{% endfor %}</datalist>
+    <label>Role <select name="role">{% for r in roles %}<option>{{ r }}</option>{% endfor %}</select></label>
+    <div class="field">
+      <label>Password <input type="password" name="password" autocomplete="new-password"></label>
+      <p class="muted help">At least 12 characters. Needed for a new user; for an existing one, blank keeps theirs.</p>
+    </div>
+  </div>
+  <div class="form-actions"><button class="primary">Save user</button></div>
 </form>
 {% endblock %}

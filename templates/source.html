@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block body %}
 <h1>Source &amp; filters</h1>
-<p class="muted">The panel reads LibreNMS's Oxidized device list, applies the rules below, and hands the result to
-Oxidized. You pick what gets backed up here, with no LibreNMS settings to change.</p>
+<p class="muted">Decide here which devices Oxidized backs up. The panel takes the device list from LibreNMS (and your
+extra devices), applies the rules below, and gives the result to Oxidized. Nothing needs changing in LibreNMS.</p>
 
 <div class="card">
   <h2>1. Oxidized's node source</h2>
@@ -27,9 +27,9 @@ Oxidized. You pick what gets backed up here, with no LibreNMS settings to change
   {% endif %}
   <details>
     <summary>Source URL and token</summary>
-    <p>Oxidized calls <code>{{ panel_url }}</code> with the header <code>X-Auth-Token</code>. If LibreNMS can't be
-    reached, the panel serves the last good list instead of an empty one. The list includes each device's resolved
-    login (so per-device settings work), so keep the token secret.</p>
+    <p class="muted">Oxidized fetches its device list from <code>{{ panel_url }}</code>, sending a secret token in the
+    <code>X-Auth-Token</code> header. The list includes each device's login, so keep the token secret. If LibreNMS
+    is down, the panel keeps serving the last list it got, so backups carry on.</p>
     <form method="post" class="inline" onsubmit="return confirm('Make a new source token? Oxidized will need re-pointing.')">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form" value="regen_token">
       <button class="small">Make a new source token</button>
@@ -41,11 +41,19 @@ Oxidized. You pick what gets backed up here, with no LibreNMS settings to change
   <h2>2. LibreNMS connection</h2>
   <form method="post">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="form" value="librenms">
-    <label>LibreNMS URL <input name="librenms_url" value="{{ st.librenms_url }}" placeholder="https://librenms.example.com"></label>
-    <label>API token {% if st.librenms_token %}<span class="muted">(set; leave blank to keep)</span>{% endif %}
-      <input type="password" name="librenms_token" autocomplete="off"></label>
-    <label class="check"><input type="checkbox" name="verify_tls" value="1" {{ 'checked' if st.librenms_verify_tls }}> Verify TLS certificate</label>
-    <button>Save connection</button>
+    <p class="muted">Optional: without LibreNMS, add your devices on the Extra devices page instead.</p>
+    <div class="form-grid">
+      <label>LibreNMS address <input name="librenms_url" value="{{ st.librenms_url }}" placeholder="https://librenms.example.com"></label>
+      <div class="field">
+        <label>API token {% if st.librenms_token %}<span class="muted">(set; blank keeps it)</span>{% endif %}
+          <input type="password" name="librenms_token" autocomplete="off"></label>
+        <p class="muted help">Make one in LibreNMS under API → API Settings.</p>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button>Save connection</button>
+      <label class="check"><input type="checkbox" name="verify_tls" value="1" {{ 'checked' if st.librenms_verify_tls }}> Check LibreNMS's HTTPS certificate</label>
+    </div>
   </form>
 </div>
 
@@ -56,7 +64,8 @@ Oxidized. You pick what gets backed up here, with no LibreNMS settings to change
   <h2>3. What to back up</h2>
 
   <h3>Only these LibreNMS device groups</h3>
-  <p class="muted">Tick none to allow every device. Ticked = back up only devices in at least one of them.</p>
+  <p class="muted">Leave all unticked to back up every device. Tick some to back up only devices in at least one of
+    the ticked groups.</p>
   <div class="checks">
     {% for g in groups %}
       <label class="check"><input type="checkbox" name="include_groups" value="{{ g }}" {{ 'checked' if g in st.rules.include_groups }}> {{ g }}</label>
@@ -69,17 +78,20 @@ Oxidized. You pick what gets backed up here, with no LibreNMS settings to change
   </div>
 
   <h3>Name devices by</h3>
+  <div class="checks stack">
   <label class="check"><input type="radio" name="name_by" value="display" {{ 'checked' if st.rules.name_by not in ('sysname', 'hostname') }}>
-    LibreNMS display name, the name you see in LibreNMS (falls back to sysName, then the IP)</label>
+    LibreNMS display name: the name you see in LibreNMS (or the sysName, or the IP, if it has none)</label>
   <label class="check"><input type="radio" name="name_by" value="sysname" {{ 'checked' if st.rules.name_by == 'sysname' }}>
-    sysName, the name set on the device itself</label>
+    sysName: the name set on the device itself</label>
   <label class="check"><input type="radio" name="name_by" value="hostname" {{ 'checked' if st.rules.name_by == 'hostname' }}>
-    LibreNMS hostname (the IP, for most devices)</label>
-  <p class="muted help">Whichever you pick, Oxidized still connects by IP.</p>
-  <p class="muted help">A name set on a device's own page wins over both. Duplicate or blank sysNames keep the IP. Changing this starts new config files under the new
-    names; the old files and their history stay in git. Click "Save and apply to Oxidized" for it to take effect.</p>
+    LibreNMS hostname: usually the IP address</label>
+  </div>
+  <p class="muted help">This is only the name the backups are saved under; Oxidized always connects by IP. A name set on
+    a device's own page wins. Devices with a blank or duplicate sysName are named by their IP. Changing this starts
+    new config files under the new names (the old ones and their history stay in git).</p>
 
-  <h3>Never these models / OS</h3>
+  <h3>Skip these device types</h3>
+  <p class="muted">Devices with a ticked OS are never backed up.</p>
   <div class="checks">
     {% for o in os_seen %}
       <label class="check"><input type="checkbox" name="exclude_os" value="{{ o }}" {{ 'checked' if o in st.rules.exclude_os }}> {{ o }}</label>
@@ -87,9 +99,9 @@ Oxidized. You pick what gets backed up here, with no LibreNMS settings to change
   </div>
 
   <h3>LibreNMS OS → Oxidized model</h3>
-  <p class="muted">When LibreNMS's name for a device's OS isn't an Oxidized model, say which model to use, for
-    example UFiber OLTs (<code>edgeosolt</code>) → <code>edgeos</code>. Applies to extra devices too. A model set on a
-    device's own page still wins.</p>
+  <p class="muted">LibreNMS and Oxidized don't always use the same name for a device type. When they differ, say which
+    Oxidized model to use. Example: LibreNMS calls UFiber OLTs <code>edgeosolt</code>, which Oxidized backs up as
+    <code>edgeos</code>. A model set on a device's own page still wins.</p>
   <datalist id="os-seen">{% for o in os_seen %}<option value="{{ o }}">{% endfor %}</datalist>
   <datalist id="ox-models">{% for m in models %}<option value="{{ m }}">{% endfor %}</datalist>
   <table class="maptable" id="osmap">
@@ -108,34 +120,39 @@ Oxidized. You pick what gets backed up here, with no LibreNMS settings to change
   <button type="button" class="small" onclick="const b = document.querySelector('#osmap tbody'), r = b.lastElementChild.cloneNode(true);
     for (const i of r.querySelectorAll('input')) i.value = ''; for (const s of r.querySelectorAll('.badge')) s.remove(); b.appendChild(r)">Add another</button>
 
-  <h3>Never these devices</h3>
-  <p class="muted">One per line: the LibreNMS hostname/IP or the device's sysName.</p>
+  <h3>Skip these devices</h3>
+  <p class="muted">One device per line, by its LibreNMS hostname, IP address or sysName.</p>
   <textarea name="exclude_hosts" rows="4">{{ st.rules.exclude_hosts|join('\n') }}</textarea>
 
-  <h3>Oxidized group rules (for per-group credentials or SSH port)</h3>
-  <p class="muted">One rule per line: <code>field regex group</code>. Fields: {{ fields|join(', ') }}.
-    The first match wins; unmatched devices keep LibreNMS's group. Example: <code>hardware CRS\d switches</code></p>
+  <h3>Group rules</h3>
+  <p class="muted">Groups let devices share a login or SSH port (set per group on the Credentials page). Write one rule
+    per line as <code>field pattern group</code>: devices whose <i>field</i> matches the <i>pattern</i> (a regular
+    expression) go in <i>group</i>. The first matching rule wins; other devices keep their LibreNMS group.</p>
+  <p class="muted help">Fields: {{ fields|join(', ') }}. Example: <code>hardware CRS\d switches</code> puts every
+    CRS switch in the group "switches".</p>
   <textarea name="group_rules" rows="4" class="mono">{{ rules_text }}</textarea>
 
-  <h3>Tags (for running commands on sets of devices)</h3>
-  <p class="muted">A device can have many tags. One rule per line: <code>field regex tag</code>, same fields as group
-    rules; <b>every</b> matching rule adds its tag. Example: <code>display ^North north-site</code>,
-    <code>hardware ^CCR core</code>. Tags can also be typed on a device's own page.</p>
+  <h3>Tag rules</h3>
+  <p class="muted">Tags let you pick sets of devices on the Run commands page. They're written like group rules,
+    <code>field pattern tag</code>, but a device can have many tags: <b>every</b> matching rule adds its tag. You can
+    also type tags on a device's own page.</p>
+  <p class="muted help">Example: <code>display ^North north-site</code> tags every device whose name starts with
+    "North"; <code>hardware ^CCR core</code> tags every CCR.</p>
   <textarea name="tag_rules" rows="4" class="mono">{{ tag_text }}</textarea>
   <label class="check"><input type="checkbox" name="lnms_group_tags" value="1" {{ 'checked' if st.rules.lnms_group_tags }}>
-    Also tag each device with its LibreNMS device groups (e.g. <code>network-devices</code>)</label>
+    Also tag each device with the names of its LibreNMS device groups</label>
 
   <h3>Extra devices (not in LibreNMS)</h3>
   <p>{{ st.extra_devices|length }} extra device{{ 's' if st.extra_devices|length != 1 }}.
     <a class="button small" href="{{ url_for('extra_devices') }}">Manage extra devices</a>
     <a class="button small" href="{{ url_for('extra_devices', add=1) }}">Add device</a></p>
   <details {{ 'open' if bulk_open }}><summary class="muted">Bulk edit as text (advanced)</summary>
-    <p class="muted">One per line: <code>name model [group] [ip]</code>, e.g. <code>shop-switch routeros switches 10.1.2.3</code>.
-      Always backed up unless listed under "Never these devices". Removing a line removes that device.</p>
+    <p class="muted">One device per line: <code>name model group address</code> (group and address are optional), e.g.
+      <code>shop-switch routeros switches 10.1.2.3</code>. Deleting a line removes that device.</p>
     <textarea name="extra_devices" rows="3" class="mono">{{ extra_text }}</textarea>
   </details>
 
-  <div class="row">
+  <div class="form-actions">
     <button>Save and preview</button>
     <button class="primary" name="apply" value="1">Save and apply to Oxidized</button>
   </div>

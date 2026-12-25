@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% block body %}
 <h1>Run commands</h1>
-<p class="muted">Runs commands over SSH on the devices you pick, a few at a time, and keeps each device's output in
-Job history. Read-only commands (<code>/export</code>, <code>print</code>) are safe with the backup account. Anything
-that changes config needs the write-capable command account (admins only).</p>
+<p class="muted">Run the same commands over SSH on many devices. Pick the devices, enter the commands, then click Run.
+Each device's output is kept in Job history. Commands that only look (<code>/export</code>, <code>print</code>) can
+use the read-only backup account; commands that change the config need the command account, which only admins can
+use.</p>
 
 {% if presets %}
 <div class="card">
@@ -73,8 +74,9 @@ that changes config needs the write-capable command account (admins only).</p>
       <label class="check"><input type="radio" name="mode" value="lines" {{ 'checked' if preset.mode == 'lines' }}>
         Run each line separately</label>
     </div>
-    <p class="muted help">RouterOS: "one script" runs the whole text in one go, so wrap anything that uses
-      <code>:local</code> in <code>{ }</code>. "Each line" shows every line's output under its own heading.</p>
+    <p class="muted help"><b>One script</b> sends all the lines together, like pasting them into the terminal. On
+      RouterOS, wrap lines that use <code>:local</code> variables in <code>{ }</code>. <b>Each line separately</b>
+      runs them one by one and shows each line's output under its own heading.</p>
   </div>
 
   <div class="card">
@@ -111,8 +113,9 @@ that changes config needs the write-capable command account (admins only).</p>
       <label>Preset name <input name="preset_name" value="{{ preset_name }}"></label>
       <label>Description <input name="description" value="{{ preset.description or '' }}"></label>
     </div>
-    <p class="muted help">The preset keeps the command, how it's sent and the account chosen under 3. Options.</p>
-    <div class="row">
+    <p class="muted help">Saves the commands, how they're sent and the account chosen under 3. Options, so anyone can
+      run them again with one click. The devices aren't saved.</p>
+    <div class="form-actions">
       <button name="action" value="save_preset" formnovalidate>Save preset</button>
       {% if preset_name %}<button name="action" value="delete_preset" class="danger" formnovalidate
           data-name="{{ preset_name }}" onclick="return confirm('Delete preset ' + this.dataset.name + '?')">Delete preset</button>{% endif %}

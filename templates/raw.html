@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block body %}
 <h1>Raw config</h1>
-<p class="muted">The Oxidized <code>config</code> file. It's checked as YAML before saving, and the previous version is
-kept (restore it from the Service page). Most settings are on the Settings, Credentials and Source pages.</p>
+<p class="muted">Oxidized's whole <code>config</code> file, for anything the other pages don't cover. Most changes are
+easier on the Settings, Credentials and Source &amp; filters pages. It's checked before saving, and the previous
+version is kept: you can put it back from the Service page.</p>
 {% if hidden %}<div class="card"><b>{{ hidden }} secret{{ 's' if hidden != 1 }} hidden</b> (passwords, enable,
   tokens, header values) as <code>"&lt;hidden:…&gt;"</code>. Leave a placeholder as it is to keep that value; to
   change one, replace the whole placeholder, quotes included, with the new value. They never leave the server.</div>{% endif %}

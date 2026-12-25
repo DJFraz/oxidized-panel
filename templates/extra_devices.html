@@ -5,8 +5,8 @@
   <div class="row"><button class="primary" type="button" onclick="openDev()">Add device</button>
     <a class="button" href="#import" onclick="document.getElementById('import').open = true">Import CSV</a></div>
 </div>
-<p class="muted">Devices that aren't in LibreNMS. They're always backed up (unless listed under "Never these devices" on
-  Source &amp; filters), use the backup account like every other device, and can have their own login.</p>
+<p class="muted">Add devices here that aren't in LibreNMS, or if you don't use LibreNMS at all. They're backed up like
+  any other device, with the backup account from the Credentials page unless you give one its own login.</p>
 
 <table id="extras">
   <thead><tr><th>Name</th><th>Address</th><th>Model</th><th>Group</th><th>Tags</th><th>Login</th><th>Last backup</th><th></th></tr></thead>
@@ -38,9 +38,9 @@
 
 <details class="card" id="import" {{ 'open' if preview }}>{% if preview %}<script>addEventListener('load', () => document.getElementById('import').scrollIntoView());</script>{% endif %}
   <summary><b>Import CSV</b> <span class="muted">add many devices at once</span></summary>
-  <p class="muted">One device per line: <code>name,address,model,group</code>. Address and group may be empty (the
-    address is then the name; the group is <code>default</code>). A first line <code>name,address,model,group</code>
-    is skipped. You'll see a preview before anything is added.</p>
+  <p class="muted">Paste or upload one device per line as <code>name,address,model,group</code>. Address and group
+    can be left empty: the address then defaults to the name and the group to <code>default</code>. A header line is
+    skipped. Nothing is added until you check the preview and confirm it.</p>
   <form method="post" action="{{ url_for('extra_import') }}" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <textarea name="csvtext" rows="6" class="mono" placeholder="shop-switch,10.1.2.3,routeros,switches&#10;olt-3,10.1.2.4,edgeos,fiber">{{ preview.text if preview else '' }}</textarea>

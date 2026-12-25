@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block body %}
 <h1>Oxidized settings</h1>
+<p class="muted">How Oxidized runs its backups. Blank number fields use Oxidized's default, shown in grey. Logins are
+  on the Credentials page.</p>
 {% if err %}<div class="flash error">{{ err }}</div>{% else %}
 <form method="post">
   <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -22,14 +24,15 @@
     {% endfor %}
     </div>
     {% if sec == 'Connections' %}
-    <h4>Connection methods, in the order to try</h4>
+    <h4>How to connect, in order of preference</h4>
     <div class="checks">
       {% for m, t in [('ssh','SSH'), ('telnet','Telnet (unencrypted)'), ('scp','SCP'), ('ftp','FTP'), ('tftp','TFTP'), ('http','HTTP(S)')] %}
         <label class="check"><input type="checkbox" name="inputs" value="{{ m }}" {{ 'checked' if m in inputs }}> {{ t }}</label>
       {% endfor %}
     </div>
-    <p class="muted help">Keep SSH only unless a device type needs something else. A model can't use a method it
-      doesn't support, whatever is ticked. Set it per model or group on the Credentials page.</p>
+    <p class="muted help">SSH alone suits almost everything. Oxidized tries the ticked methods in order and skips any a
+      device type doesn't support. Old switches that need Telnet can get it per model or group on the Credentials
+      page.</p>
     <details class="legacy-ssh" {{ 'open' if ssh.auth_methods or ssh.ssh_keys or ssh.ssh_no_exec or ssh.ssh_no_keepalive }}>
       <summary>SSH login options</summary>
       {% with so=ssh, so_scope="every device, unless a model or group sets its own" %}{% include "_ssh_options.html" %}{% endwith %}
@@ -38,12 +41,11 @@
   </div>
   {% endfor %}
   <datalist id="all-models">{% for m in all_models %}<option value="{{ m }}">{% endfor %}</datalist>
-  <div class="row">
-    <label class="check"><input type="checkbox" name="restart" value="1" checked> Restart Oxidized after saving</label>
+  <div class="form-actions">
     <button class="primary">Save settings</button>
+    <label class="check"><input type="checkbox" name="restart" value="1" checked> Restart Oxidized after saving</label>
   </div>
 </form>
-<p class="muted">Logins, enable and SSH settings per model or group are on the Credentials page. Hooks, output and
-  the device source stay on the Raw config page (the panel manages the source and output itself).</p>
+<p class="muted">Anything not shown here (hooks, for example) can be changed on the Raw config page.</p>
 {% endif %}
 {% endblock %}

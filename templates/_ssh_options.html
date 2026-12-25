@@ -1,12 +1,14 @@
 {# SSH login options. Needs: so (current values: auth_methods, ssh_keys, ssh_no_exec, ssh_no_keepalive, or none),
    auth_methods, key_hint, so_scope (e.g. "every device"). #}
 <div class="ssh-opts">
-  <p class="muted help">For {{ so_scope }}. Leave all unticked to use Oxidized's defaults (none, public key, password).</p>
-  <div class="checks"><span class="muted">Login methods, in order:</span>
+  <p class="muted help">For {{ so_scope }}. Most devices need none of this: leave it all unticked and blank to use
+    Oxidized's defaults.</p>
+  <div class="checks"><span class="muted">Try these login methods, in order:</span>
     {% for m in auth_methods %}<label class="check"><input type="checkbox" name="auth_methods" value="{{ m }}"
       {{ 'checked' if so and m in so.auth_methods }}> {{ m }}</label>{% endfor %}</div>
   <label>SSH key file <input name="ssh_keys" value="{{ so.ssh_keys if so else '' }}" placeholder="{{ key_hint }}" autocomplete="off"></label>
-  <p class="muted help">A private key in Oxidized's folder, as Oxidized sees it. Tick "publickey" above to use it.</p>
+  <p class="muted help">To log in with an SSH key instead of a password: put the private key file in Oxidized's
+    folder, enter its path as Oxidized sees it, and tick <b>publickey</b> above.</p>
   <label class="check"><input type="checkbox" name="ssh_no_exec" value="1" {{ 'checked' if so and so.ssh_no_exec }}> Don't use SSH exec
     <span class="muted">(for devices that only allow an interactive shell)</span></label>
   <label class="check"><input type="checkbox" name="ssh_no_keepalive" value="1" {{ 'checked' if so and so.ssh_no_keepalive }}> Don't send SSH keepalives

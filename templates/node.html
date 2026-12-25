@@ -45,36 +45,59 @@
   <summary><b>Device-specific settings</b> {% if ov|length > 2 or ov.has_password or ov.has_enable %}<span class="badge good">set</span>{% endif %}</summary>
   {% if not using_panel %}<p class="flash error">These only take effect once Oxidized takes its node list from the panel
     (Source &amp; filters → Point Oxidized at this panel).</p>{% endif %}
-  <p class="muted"><b>Name</b> replaces the sysName for this device. Its config is then saved under the new name: the
-    old file and its history stay in git, so pick names before relying on history.</p>
-  <p class="muted"><b>Tags</b> typed here are added to those from tag rules and LibreNMS groups (Source &amp; filters).</p>
-  <p class="muted">Leave a field blank to use the normal (group, model or default) value. These override
-    everything else for this device only, for backups and for read-only command runs.</p>
-  <form method="post" action="{{ url_for('node_settings', name=name) }}" class="grid3">
+  <p class="muted">Settings here apply to this device only and win over its group, model and default settings. Leave
+    a field blank to use those. They're used for backups and for read-only command runs.</p>
+  <form method="post" action="{{ url_for('node_settings', name=name) }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>Name <input name="name" value="{{ ov.name or '' }}" placeholder="LibreNMS display name" maxlength="100"
-      title="Anything except / \ : * ? &quot; < > |"></label>
-    <label>Tags (comma-separated) <input name="tags" value="{{ ov.tags_text }}" placeholder="north-site, core"></label>
-    <label>Username <input name="username" value="{{ ov.username or '' }}" autocomplete="off"></label>
-    <label>Password {% if ov.has_password %}<span class="muted">(set)</span>{% endif %}
-      <input type="password" name="password" autocomplete="new-password"></label>
-    <label>SSH port <input name="ssh_port" value="{{ ov.ssh_port or '' }}" inputmode="numeric"></label>
-    <label>Enable secret (Cisco-style) {% if ov.has_enable %}<span class="muted">(set)</span>{% endif %}
-      <input type="password" name="enable" autocomplete="new-password"></label>
-    <label>Jump host (user@host) <input name="ssh_proxy" value="{{ ov.ssh_proxy or '' }}"></label>
-    <label>Model {% if ov.model %}<span class="muted">(set here{% if model_default %}; without it: {{ model_default }}{% endif %})</span>{% elif model_default %}<span class="muted">(now {{ model_default }}, from LibreNMS or the OS map)</span>{% endif %}
-      <input name="model" value="{{ ov.model or '' }}" placeholder="{{ model_default or 'e.g. routeros' }}" autocomplete="off"></label>
-    <label>Group override <input name="group" value="{{ ov.group or '' }}"></label>
-    <label class="check"><input type="checkbox" name="clear_password" value="1"> Remove the password override</label>
-    <label class="check"><input type="checkbox" name="clear_enable" value="1"> Remove the enable secret</label>
-    <label class="check"><input type="checkbox" name="enable_nopass" value="1"> Run enable, it asks for no password</label>
-    <details class="span3 legacy-ssh" {{ 'open' if ov.ssh_host_key or ov.ssh_kex or ov.ssh_encryption or ov.ssh_hmac }}>
+    <h4 class="form-section">Name and grouping</h4>
+    <div class="form-grid">
+      <div class="field">
+        <label>Name <input name="name" value="{{ ov.name or '' }}" placeholder="LibreNMS display name" maxlength="100"
+          title="Anything except / \ : * ? &quot; < > |"></label>
+        <p class="muted help">Changing it saves the config under the new name from now on. The old file and its
+          history stay in git, so settle on names early.</p>
+      </div>
+      <div class="field">
+        <label>Model {% if ov.model %}<span class="muted">(set here{% if model_default %}; otherwise {{ model_default }}{% endif %})</span>{% elif model_default %}<span class="muted">(now {{ model_default }})</span>{% endif %}
+          <input name="model" value="{{ ov.model or '' }}" placeholder="{{ model_default or 'e.g. routeros' }}" autocomplete="off"></label>
+        <p class="muted help">Only if the model from LibreNMS or the OS map is wrong.</p>
+      </div>
+      <div class="field">
+        <label>Group <input name="group" value="{{ ov.group or '' }}"></label>
+        <p class="muted help">Puts the device in an Oxidized group, e.g. to use that group's login.</p>
+      </div>
+      <div class="field">
+        <label>Tags <input name="tags" value="{{ ov.tags_text }}" placeholder="e.g. north-site, core"></label>
+        <p class="muted help">Comma-separated. Added to the tags from the rules on Source &amp; filters.</p>
+      </div>
+    </div>
+    <h4 class="form-section">Login</h4>
+    <div class="form-grid">
+      <label>Username <input name="username" value="{{ ov.username or '' }}" autocomplete="off"></label>
+      <div class="field">
+        <label>Password {% if ov.has_password %}<span class="muted">(set; blank keeps it)</span>{% endif %}
+          <input type="password" name="password" autocomplete="new-password"></label>
+        <label class="check sub"><input type="checkbox" name="clear_password" value="1"> Remove the password</label>
+      </div>
+      <label>SSH port <input name="ssh_port" value="{{ ov.ssh_port or '' }}" inputmode="numeric" placeholder="inherit"></label>
+      <div class="field">
+        <label>Jump host <input name="ssh_proxy" value="{{ ov.ssh_proxy or '' }}" placeholder="user@host"></label>
+        <p class="muted help">Connect through this SSH server first.</p>
+      </div>
+      <div class="field wide">
+        <label>Enable password {% if ov.has_enable %}<span class="muted">(set; blank keeps it)</span>{% endif %}
+          <input type="password" name="enable" autocomplete="new-password"></label>
+        <label class="check sub"><input type="checkbox" name="enable_nopass" value="1"> Run enable; it asks for no password</label>
+        <label class="check sub"><input type="checkbox" name="clear_enable" value="1"> Don't run enable (remove it)</label>
+      </div>
+    </div>
+    <details class="legacy-ssh" {{ 'open' if ov.ssh_host_key or ov.ssh_kex or ov.ssh_encryption or ov.ssh_hmac }}>
       <summary>Older SSH algorithms</summary>
       {% with lv=ov, legacy_scope="this device", legacy_blank_keeps=False %}{% include "_legacy_ssh.html" %}{% endwith %}
     </details>
-    <div class="row">
+    <div class="form-actions">
       <button class="primary">Save device settings</button>
-      <button name="action" value="clear" class="danger" onclick="return confirm('Remove all settings for this device?')">Remove all</button>
+      <button name="action" value="clear" class="danger push-right" onclick="return confirm('Remove all settings for this device?')">Remove all</button>
     </div>
   </form>
 </details>

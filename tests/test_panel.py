@@ -224,7 +224,7 @@ post("/source", {"form": "rules", "include_groups": ["Network Devices"], "exclud
 assert any("wrong format" in m for _, m in flashes())
 h = get("/source"); assert "5 backed up, 1 skipped" in h and ">extra</span>" in h, re.findall(r"\d+ backed up[^<]*", h)
 post("/node-settings/10.255.0.2", {"username": "devuser", "password": "devpw", "enable": "en-secret", "ssh_port": str(SSHP), "group": ""})
-h = get("/node/10.255.0.2"); assert "devpw" not in h and "en-secret" not in h and "(set)" in h and str(SSHP) in h
+h = get("/node/10.255.0.2"); assert "devpw" not in h and "en-secret" not in h and "(set; blank keeps it)" in h and str(SSHP) in h
 post("/node-settings/10.255.0.2", {"username": "devuser", "ssh_port": "99999"}); assert any("between" in m for _, m in flashes())
 post("/source/point", {"target": "panel"})
 cfg = core.load_config()[0]
@@ -349,7 +349,7 @@ post("/credentials", {"action": "push_delete", "kind": "groups", "name": "core-r
 post("/node-settings/lab1", {"ssh_host_key": "ssh-rsa, ssh-dss", "enable_nopass": "1"})
 n = {r["node"]["hostname"]: r["node"] for r in core.compute_nodes(core.load_state(), core.load_config()[0])}["lab1"]
 assert n["ssh_host_key"] == "ssh-rsa, ssh-dss" and n["enable"] is True and "ssh_kex" not in n, n
-h = get("/node/lab1"); assert 'value="ssh-rsa, ssh-dss"' in h and "<details class=\"span3 legacy-ssh\" open" in h
+h = get("/node/lab1"); assert 'value="ssh-rsa, ssh-dss"' in h and "<details class=\"legacy-ssh\" open" in h
 post("/node-settings/lab1", {})
 assert core.load_state()["overrides"]["lab1"] == {"enable": True}, "blank removes the algorithms; enable, a secret, stays"
 post("/node-settings/lab1", {"clear_enable": "1", "enable_nopass": "1"})

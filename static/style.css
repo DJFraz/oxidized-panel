@@ -78,7 +78,6 @@ ol.steps > li { margin-bottom: 14px; }
 .settings-grid .setting .help { margin-top: 2px; }
 .ssh-opts .checks { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin: 6px 0; }
 [hidden] { display: none !important; }
-.card > h3:first-child { margin-top: 0; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 16px; align-items: start; }
 .form-grid .field > label:not(.check) { margin-bottom: 4px; }
 label.check.sub { display: flex; font-size: 13px; margin: 0 0 4px; color: var(--muted); }
@@ -88,6 +87,19 @@ label.check.sub { display: flex; font-size: 13px; margin: 0 0 4px; color: var(--
 .form-grid .field.wide input { max-width: calc(50% - 8px); }
 @media (max-width: 700px) { .form-grid .field.wide { grid-column: auto; } .form-grid .field.wide input { max-width: none; } }
 .entry-add { margin-top: 12px; }
+.form-actions .push-right { margin-left: auto; }
+.form-section { margin: 16px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.form-section:first-of-type { margin-top: 6px; }
+.form-grid .field .help, .form-grid > .help { margin: 0 0 8px; }
+.card > h2:first-of-type, .card > h3:first-of-type:not(h2 ~ h3), .card > form:first-child > h2:first-of-type { margin-top: 0; }
+.badge { white-space: nowrap; }
+.card.page { max-width: 640px; }
+.checks.stack { flex-direction: column; align-items: flex-start; gap: 6px; }
+.checks.stack label.check { margin: 0; }
+.form-grid .field.wide.full input { max-width: none; }
+ol.steps.muted { padding-left: 20px; margin: 4px 0 12px; }
+ol.steps.muted li { margin-bottom: 3px; }
+button.block { display: block; width: 100%; margin-top: 4px; }
 .entry-form { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
 .entry-form details.legacy-ssh { margin-top: 6px; }
 .entry-head { margin: 0 0 10px; font-size: 14px; }

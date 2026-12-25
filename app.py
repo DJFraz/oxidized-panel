@@ -1461,37 +1461,39 @@ def credentials():
 # setting, so Oxidized uses its default; a tick box always writes true or false.
 SETTINGS = [
     ("Backups", [
-        ("interval", "Backup interval (seconds)", ("interval",), int, 3600, "How often each device is backed up. 86400 = daily."),
-        ("threads", "Parallel threads", ("threads",), int, 30, "Devices backed up at the same time."),
-        ("timeout", "Timeout (seconds)", ("timeout",), int, 20, "Per-device connection and command timeout."),
+        ("interval", "Backup interval (seconds)", ("interval",), int, 3600, "How often each device is backed up. 3600 = hourly, 86400 = daily."),
+        ("threads", "Parallel threads", ("threads",), int, 30, "How many devices are backed up at the same time."),
+        ("timeout", "Timeout (seconds)", ("timeout",), int, 20, "How long to wait for a device to connect or answer a command before giving up."),
         ("timelimit", "Time limit per backup (seconds)", ("timelimit",), int, 300,
-         "A backup still running after this long is stopped, so one stuck device can't hold a thread."),
-        ("retries", "Retries", ("retries",), int, 3, "Extra attempts after a failure."),
+         "A backup still running after this long is stopped, so one stuck device can't hold up the others."),
+        ("retries", "Retries", ("retries",), int, 3, "How many more times to try a device after a failed backup."),
         ("remove_secret", "Hide secrets in saved configs", ("vars", "remove_secret"), bool, False,
-         "Strips passwords and keys. Turn off only if the device account may read secrets and you want full restores."),
+         "Leaves passwords and keys out of the saved configs. Untick only if you want backups you can restore in "
+         "full and the backup account is allowed to read secrets."),
         ("model", "Default model", ("model",), "model", "junos",
-         "Used for a device that comes with no model. The panel gives every device one, so this rarely matters."),
+         "Used for a device with no model. The panel gives every device a model, so this rarely matters."),
     ]),
     ("Connections", [
         ("resolve_dns", "Look up device names in DNS", ("resolve_dns",), bool, True,
-         "Off: Oxidized connects to the address the panel gives as it is."),
+         "Unticked, Oxidized connects to each device's address exactly as the panel gives it."),
         ("ssh_secure", "Strict SSH (reject old algorithms, check host keys)", ("input", "ssh", "secure"), bool, False,
-         "Leave off for older RouterOS 6 and legacy gear."),
+         "Refuses old SSH algorithms and unknown host keys. Leave unticked if you have older gear such as RouterOS 6."),
         ("http_ssl_verify", "Check HTTPS certificates", ("input", "http", "ssl_verify"), bool, True,
-         "For models that back up over HTTPS. Turn off for devices with self-signed certificates."),
+         "Only for device types backed up over HTTPS. Untick if they use self-signed certificates."),
     ]),
     ("Queue", [
         ("next_adds_job", "\"Back up now\" starts at once", ("next_adds_job",), bool, False,
-         "Starts an extra thread for a device queued with Back up now, instead of waiting for a free one."),
+         "Clicking Back up now starts that backup right away, instead of waiting for a free thread."),
         ("use_max_threads", "Always use every thread", ("use_max_threads",), bool, False,
-         "Off: Oxidized starts only as many threads as it needs to finish a round within the interval."),
+         "Unticked, Oxidized uses only as many threads as it needs to back up every device within the interval."),
         ("history_size", "Runs remembered per device", ("stats", "history_size"), int, 10,
-         "How many past backup runs Oxidized keeps in its status (shown on its own pages)."),
+         "How many past backup attempts Oxidized lists for each device on its own web pages."),
     ]),
     ("Troubleshooting", [
         ("input_debug", "Record SSH session logs", ("input", "debug"), bool, False,
-         "Writes each session to logs/. For troubleshooting only; turn off afterwards."),
-        ("debug", "Debug logging", ("debug",), bool, False, "Verbose Oxidized log."),
+         "Saves everything sent and received to Oxidized's logs/ folder. Turn it off when you're done: the logs can "
+         "include passwords."),
+        ("debug", "Debug logging", ("debug",), bool, False, "Makes Oxidized's own log (Service page) much more detailed."),
     ]),
 ]
 SETTINGS_FLAT = [s for _sec, items in SETTINGS for s in items]

@@ -14,7 +14,7 @@
 </div>
 {% endif %}
 
-<div class="card narrow">
+<div class="card page">
   <h2>Two-factor sign-in</h2>
   {% if tfa_on %}
     <p><span class="badge good">on</span> Logging in asks for a code from your authenticator app.
@@ -61,14 +61,15 @@
   {% endif %}
 </div>
 
-<div class="card narrow">
+<div class="card page">
   <h2>Change your password</h2>
   <form method="post">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="password">
     <label>Current password <input type="password" name="current" autocomplete="current-password" required></label>
-    <label>New password (12+ characters) <input type="password" name="new" minlength="12" autocomplete="new-password" required></label>
+    <label>New password <input type="password" name="new" minlength="12" autocomplete="new-password" required></label>
+    <p class="muted help">At least 12 characters. Your other sessions are logged out.</p>
     <label>New password again <input type="password" name="confirm" minlength="12" autocomplete="new-password" required></label>
-    <button class="primary">Change password</button>
+    <div class="form-actions"><button class="primary">Change password</button></div>
   </form>
 </div>
 {% endblock %}
