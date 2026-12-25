@@ -22,9 +22,9 @@
     <details><summary>Make new recovery codes</summary>
       <form method="post">
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="2fa_recovery">
+        <p class="muted">The old recovery codes stop working.</p>
         <label>Current code from your app <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required></label>
         <button>Make new codes</button>
-        <p class="muted help">The old recovery codes stop working.</p>
       </form>
     </details>
     {% if not required %}
