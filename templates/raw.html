@@ -2,7 +2,10 @@
 {% block body %}
 <h1>Raw config</h1>
 <p class="muted">The Oxidized <code>config</code> file. It's checked as YAML before saving, and the previous version is
-kept (restore it from the Service page). Contains passwords: don't paste it anywhere.</p>
+kept (restore it from the Service page). Most settings are on the Settings, Credentials and Source pages.</p>
+{% if hidden %}<div class="card"><b>{{ hidden }} secret{{ 's' if hidden != 1 }} hidden</b> (passwords, enable,
+  tokens, header values) as <code>"&lt;hidden:…&gt;"</code>. Leave a placeholder as it is to keep that value; to
+  change one, replace the whole placeholder, quotes included, with the new value. They never leave the server.</div>{% endif %}
 <form method="post">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <textarea name="text" rows="34" class="mono" spellcheck="false">{{ text }}</textarea>

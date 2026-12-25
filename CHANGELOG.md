@@ -20,6 +20,8 @@ New:
 - Older SSH algorithms (host key, key exchange, ciphers, MACs) per device, model or group, without editing the
   raw config (#3).
 - Tag suggestions when adding tags (#8).
+- Raw config no longer shows secrets: passwords, enable, tokens and header values appear as `<hidden:…>`
+  placeholders, which keep their value on save; type over one to change it. Comments and layout are kept.
 - Update check: admins see "Update available" in the sidebar when a newer release is out, with release notes and
   update steps on a new Updates page. Checks GitHub twice a day; `PANEL_UPDATE_CHECK=0` turns it off.
 - Tidier sidebar footer: account with role, theme and log out buttons, version and time zone.

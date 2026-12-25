@@ -29,6 +29,7 @@ import monitor
 import extra_devices
 import oxmodels
 import oxweb
+import rawmask
 import runner
 import updates
 from core import dig, put
@@ -1318,7 +1319,11 @@ def raw():
     if request.method == "POST":
         text = request.form.get("text", "").replace("\r\n", "\n")
         try:
-            core.write_config_text(text)
+            try:
+                current = core.read_config_text()
+            except FileNotFoundError:
+                current = ""
+            core.write_config_text(rawmask.unmask(text, current, app.secret_key))
             log("raw config saved")
             if request.form.get("restart"):
                 core.restart_oxidized()
@@ -1326,16 +1331,26 @@ def raw():
             return redirect(url_for("raw"))
         except yaml.YAMLError as e:
             flash(f"Not saved, the YAML is invalid: {e}", "error")
-            return render_template("raw.html", text=text)
+            return render_template("raw.html", text=text, hidden=0)
+        except ValueError as e:
+            flash(f"Not saved: {e}", "error")
+            return render_template("raw.html", text=text, hidden=0)
         except (RuntimeError, OSError) as e:
             flash(f"Saved, but restart failed: {e}", "error")
             return redirect(url_for("raw"))
+    hidden = 0
     try:
         text = core.read_config_text()
+        try:
+            text, hidden = rawmask.mask(text, app.secret_key)
+        except yaml.YAMLError:
+            flash("The config isn't valid YAML, so its passwords can't be hidden here. Fix it on the server, or "
+                  "restore the previous version from the Service page.", "error")
+            text = "# The config isn't valid YAML and is not shown, to keep its passwords off the screen.\n"
     except FileNotFoundError:
         text = ""
         flash(f"{core.CONFIG_FILE} not found.", "error")
-    return render_template("raw.html", text=text)
+    return render_template("raw.html", text=text, hidden=hidden)
 
 
 # --------------------------------------------------------------------------- notifications

@@ -171,7 +171,7 @@ def login(client, u, p):
 def get(u, code=200, cl=None):
     r = (cl or c).get(u); assert r.status_code == code, (u, r.status_code, r.get_data(as_text=True)[:300]); return r.get_data(as_text=True)
 def post(u, data, code=302, cl=None, tok=None):
-    r = (cl or c).post(u, data={"csrf": tok or T, **data}); assert r.status_code == code, (u, r.status_code, r.get_data(as_text=True)[:500]); return r
+    r = (cl or c).post(u, data={"csrf": tok or T, **data}); assert r.status_code == code, (u, r.status_code, re.findall(r'class="flash \w+">([^<]*)', r.get_data(as_text=True)) or r.get_data(as_text=True)[:500]); return r
 def flashes(cl=None): return re.findall(r'class="flash (\w+)">([^<]*)', get("/account", cl=cl))
 def wait_job(jid):
     for _ in range(100):
@@ -803,4 +803,24 @@ REL["tag"] = "v0.0.1-rc.1"; REL["status"] = 200; post("/update/check", {}); asse
 assert updates.load()["latest"] == core.VERSION, "a bad answer keeps the last good result"
 gh.shutdown()
 print("14 update check ok")
+# ---------- Raw config: secrets never reach the browser; placeholders keep them; typed values replace them
+import html as _html
+before = core.read_config_text(); cfg0 = core.load_config()[0]
+st0 = core.load_state()
+h = get("/raw"); txt = _html.unescape(h[h.find('name="text"'):].split(">", 1)[1].split("</textarea>")[0])
+secrets_now = [cfg0.get("password"), core.dig(cfg0, "source", "http", "headers", "X-Auth-Token")] + \
+              [e.get("password") for e in (cfg0.get("models") or {}).values() if isinstance(e, dict) and e.get("password")]
+assert all(s and str(s) not in txt for s in secrets_now if s), "no secret in the editor"
+assert "<hidden:" in txt and "secret" in h and "hidden</b>" in h
+_r = c.post("/raw", data={"csrf": T, "text": txt}); assert _r.status_code == 302, re.findall(r"class=\"flash \w+\">([^<]*)", _r.get_data(as_text=True)); assert core.read_config_text() == before, "saving unchanged text keeps the file byte for byte"
+post("/raw", {"text": txt.replace("interval:", "# a comment\ninterval:", 1)})
+now = core.read_config_text(); assert "# a comment" in now and core.load_config()[0]["password"] == cfg0["password"]
+t2 = re.sub(r'(?m)^password: "<hidden:[0-9a-f]+>"', "password: 'brand-new-pw'", txt, count=1)
+assert t2 != txt; post("/raw", {"text": t2}); assert core.load_config()[0]["password"] == "brand-new-pw"
+r = post("/raw", {"text": txt}, 200)          # stale: the password changed since the page was opened
+assert "Not saved: The hidden value at password isn" in r.get_data(as_text=True), "stale placeholder refused"
+flashes()
+assert core.load_config()[0]["password"] == "brand-new-pw"
+core.write_config_text(before)
+print("15 raw config secrets hidden ok")
 print("ALL PANEL TESTS PASSED")
