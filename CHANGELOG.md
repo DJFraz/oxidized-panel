@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (1.1.0)
+## 1.1.0 (2026-12-25)
 
 Fixes:
 - After an update, browsers load the new styles and scripts straight away instead of an old cached copy.

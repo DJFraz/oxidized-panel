@@ -33,9 +33,11 @@ devices and documentation addresses.
   EdgeSwitch, airOS, and general steps for any other model)
 
 **Devices and credentials**
-* Devices from LibreNMS, typed into the panel, or from Oxidized's own source (CSV, SQL, HTTP)
+* Devices from LibreNMS, added in the panel (one at a time with a connection test, or by CSV import), or from
+  Oxidized's own source (CSV, SQL, HTTP)
 * Filter what gets backed up: by LibreNMS device group, OS/model or device; assign groups and tags by rule
-* Backup login as a default, per model, per group or per device, plus SSH port, enable secret and jump host
+* Backup login as a default, per model, per group or per device, plus SSH port, enable password, jump host and
+  older SSH algorithms for legacy gear; edit any entry in place
 * Hardware inventory from LibreNMS (model, OS version, serial, location, uptime), with CSV download
 
 **Running commands**
@@ -52,10 +54,11 @@ devices and documentation addresses.
 
 **Running Oxidized**
 * Edit Oxidized's settings without touching YAML: interval, threads, timeouts, retries, connection methods, hiding
-  secrets; or edit the raw config, checked before saving
+  secrets, SSH login options; or edit the raw config, checked before saving, with passwords hidden on screen
 * Oxidized's own web pages, behind the panel's login
 * Container status, restart, logs, crash reports, and restore an earlier Oxidized config
 * On a new install the panel writes Oxidized's config itself and walks you through adding the first device
+* Shows admins when a new panel release is out, with the steps to update
 
 **Users and security**
 * Users with three roles: viewer, operator and admin
@@ -206,7 +209,7 @@ before the last command: `sudo docker compose --profile https build --pull caddy
 
 Your settings, devices, users and backups are in `.env`, `docker-compose.yml`, `config/` and `panel-data/`, which
 updates never touch. To stay on a release, or go back to an older one, set `PANEL_VERSION` in `.env` to
-its number (for example `PANEL_VERSION=1.0.0`), check out its tag (`git checkout -q v1.0.0`) and run the last two
+its number (for example `PANEL_VERSION=1.1.0`), check out its tag (`git checkout -q v1.1.0`) and run the last two
 commands again.
 
 ### Building the panel yourself
@@ -357,7 +360,7 @@ paths. The panel image runs on 64-bit x86 and 64-bit ARM; 32-bit ARM NAS models 
    the stack's environment variables (it's only used on the very first start).
 
 **Updating:** open the stack, click **Update the stack** and turn on **Re-pull image**. Your settings and backups
-are in the two folders, which updates never touch. To stay on a release, add `PANEL_VERSION` (for example `1.0.0`)
+are in the two folders, which updates never touch. To stay on a release, add `PANEL_VERSION` (for example `1.1.0`)
 to the stack's environment variables.
 
 Run only one copy of the panel and Oxidized for the same devices: two would back everything up twice, and two
@@ -439,7 +442,7 @@ Caddy's ports to others (for example `"8642:443"`; port 80 isn't needed with the
 | Variable | Default | |
 |---|---|---|
 | `PANEL_ADMIN_PASSWORD` | | Creates the `admin` user on the first start |
-| `PANEL_VERSION` | `latest` | Panel image to run: `latest`, or a release such as `1.0.0` to stay on it |
+| `PANEL_VERSION` | `latest` | Panel image to run: `latest`, or a release such as `1.1.0` to stay on it |
 | `TZ` | `UTC` | Time zone the panel shows times in (e.g. `America/Los_Angeles`); set it on Oxidized too, for its logs |
 | `OXIDIZED_URL` | `http://oxidized:8888` | Oxidized's API |
 | `OXIDIZED_CONTAINER` | `oxidized` | Container name, for restart and logs |

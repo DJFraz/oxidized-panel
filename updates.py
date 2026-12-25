@@ -19,14 +19,18 @@ _lock = threading.Lock()
 
 
 def _ver(v):
-    """(1, 2, 3) for "v1.2.3" / "1.2.3"; None for anything else (pre-releases, "dev")."""
-    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", (v or "").strip())
-    return tuple(int(x) for x in m.groups()) if m else None
+    """A comparable tuple for "v1.2.3" / "1.2.3"; a pre-release or dev build ("1.2.0-dev", "1.2.0-beta.1") sorts
+    just before its release. None for anything else."""
+    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?", (v or "").strip())
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), 0 if m.group(4) else 1)
 
 
 def newer(latest, current=None):
+    """True if release `latest` is newer than the running version. Pre-releases are never offered."""
     a, b = _ver(latest), _ver(current or core.VERSION)
-    return bool(a and b and a > b)
+    return bool(a and b and a[3] == 1 and a > b)
 
 
 def load():
@@ -50,7 +54,7 @@ def check():
                 raise RuntimeError(f"GitHub answered {r.status_code}")
             j = r.json()
             tag = str(j.get("tag_name") or "")
-            if not _ver(tag):
+            if not _ver(tag) or _ver(tag)[3] == 0:
                 raise RuntimeError(f"the newest release has an unexpected name ({tag[:40]})")
             url = str(j.get("html_url") or "")
             st.update(latest=tag.lstrip("v"), error="",

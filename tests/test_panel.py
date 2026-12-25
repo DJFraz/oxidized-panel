@@ -796,6 +796,7 @@ gh = HTTPServer(("127.0.0.1", 0), GH); threading.Thread(target=gh.serve_forever,
 updates.API = f"http://127.0.0.1:{gh.server_address[1]}"
 assert updates.newer("1.10.0", "1.9.9") and not updates.newer("1.0.0", "1.0.0") and not updates.newer("2.0.0-beta.1", "1.0.0")
 assert not updates.newer("2.0.0", "dev") and updates.available() is None
+assert updates.newer("1.2.0", "1.2.0-dev") and not updates.newer("1.1.0", "1.2.0-dev") and updates.newer("1.2.1", "1.2.0")
 assert "Update available" not in get("/")
 post("/update/check", {}); assert any("99.1.0 is available" in m for _, m in flashes())
 h = get("/"); assert "Update available: 99.1.0" in h
