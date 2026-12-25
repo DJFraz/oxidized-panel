@@ -803,10 +803,10 @@ h = get("/"); assert "Update available: 99.1.0" in h
 h = get("/update"); assert "update available" in h and "&lt;script&gt;alert(1)" in h and "<script>alert(1)" not in h and "2027-01-02" in h
 assert "Update available" not in get("/", cl=op2), "admins only"
 get("/update", 403, cl=op2); post("/update/check", {}, 403, cl=op2, tok=OT2)
-REL["tag"] = "v" + core.VERSION; post("/update/check", {}); assert any("up to date" in m for _, m in flashes()) and "Update available" not in get("/")
+REL["tag"] = "v0.0.1"; post("/update/check", {}); assert any("up to date" in m for _, m in flashes()) and "Update available" not in get("/")
 REL["status"] = 500; post("/update/check", {}); assert any("check for updates: GitHub answered 500" in m for _, m in flashes())
 REL["tag"] = "v0.0.1-rc.1"; REL["status"] = 200; post("/update/check", {}); assert any("unexpected name" in m for _, m in flashes())
-assert updates.load()["latest"] == core.VERSION, "a bad answer keeps the last good result"
+assert updates.load()["latest"] == "0.0.1", "a bad answer keeps the last good result"
 gh.shutdown()
 print("14 update check ok")
 # ---------- Raw config: secrets never reach the browser; placeholders keep them; typed values replace them
