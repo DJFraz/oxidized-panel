@@ -198,7 +198,8 @@ sudo docker compose up -d
 
 This gets the newest panel and Oxidized images and restarts only what changed. With HTTPS, also rebuild Caddy
 before the last command: `sudo docker compose --profile https build --pull caddy`, and put `--profile https` after
-`docker compose` in the last command. What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
+`docker compose` in the last command. What changed in each release is in [CHANGELOG.md](CHANGELOG.md). Admins see
+"Update available" in the sidebar when a new release is out; its page has the release notes and these steps.
 
 Your settings, devices, users and backups are in `.env`, `docker-compose.yml`, `config/` and `panel-data/`, which
 updates never touch. To stay on a release, or go back to an older one, set `PANEL_VERSION` in `.env` to
@@ -443,6 +444,7 @@ Caddy's ports to others (for example `"8642:443"`; port 80 isn't needed with the
 | `OXIDIZED_HOME_DIR` | `/home/oxidized/.config/oxidized` | The same folder, as Oxidized sees it |
 | `OXIDIZED_UID` | `30000` | Owner of files the panel writes into Oxidized's folder |
 | `PANEL_SOURCE_URL` | `http://panel:5000/source/nodes.json` | How Oxidized reaches the panel's device list |
+| `PANEL_UPDATE_CHECK` | on | `0` stops the twice-daily check for a newer release on GitHub |
 | `PANEL_MONITOR_INTERVAL` | `60` | Seconds between status checks (notifications, automatic push) |
 | `PANEL_BEHIND_PROXY` | off | `1` behind Caddy or another HTTPS proxy |
 | `PANEL_HTTP_PORT` / `OXWEB_HTTP_PORT` | `8640` / `8641` | Ports the panel and Oxidized web are published on (compose file, without Caddy) |
@@ -553,6 +555,8 @@ separate command account limited to the panel server's address (see Running comm
 * Run commands remembers each device's SSH key on first use and refuses to connect (sending nothing) if it changes.
   Forget a replaced device's key on the Service page. Oxidized's own backups check keys only with "Strict SSH" on
   (Settings).
+* Twice a day the panel asks GitHub's API for the newest release of this project, to tell admins about updates
+  (sidebar and the Updates page). Nothing about your install is sent. `PANEL_UPDATE_CHECK=0` turns it off.
 * Command output is kept in `panel-data/jobs/`; config-change emails include diffs only if you tick that box, so
   keep "Hide secrets in saved configs" on.
 

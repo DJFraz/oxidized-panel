@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Updates · Oxidized Panel{% endblock %}
+{% block body %}
+<h1>Updates</h1>
+{% set has_new = enabled and newer(st.latest) %}
+<div class="card {{ 'warn-card' if has_new }}">
+  <div class="row between">
+    <div>
+      <div>This panel: <b>{{ version }}</b></div>
+      {% if not enabled %}
+      <div class="muted">Update checks are off (<code>PANEL_UPDATE_CHECK=0</code>). Releases are listed at
+        <a href="https://github.com/{{ repo }}/releases" target="_blank" rel="noopener">github.com/{{ repo }}/releases</a>.</div>
+      {% elif st.latest %}
+      <div>Newest release: <b>{{ st.latest }}</b>{% if st.published %} <span class="muted">(released {{ st.published }})</span>{% endif %}
+        {% if has_new %}<span class="badge bad">update available</span>{% else %}<span class="badge good">up to date</span>{% endif %}</div>
+      {% else %}
+      <div class="muted">Not checked yet.</div>
+      {% endif %}
+      {% if enabled and st.checked %}<div class="muted small-text">Last checked {{ checked_text }}{% if st.error %};
+        <span class="bad-text">that check failed: {{ st.error }}</span>{% endif %}. The panel checks every {{ every_h }} hours.</div>{% endif %}
+    </div>
+    {% if enabled %}<form method="post" action="{{ url_for('update_check') }}" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button>Check now</button></form>{% endif %}
+  </div>
+</div>
+
+{% if has_new %}
+<div class="card">
+  <div class="row between"><h2>What's new in {{ st.latest }}</h2>
+    {% if st.url %}<a class="button" href="{{ st.url }}" target="_blank" rel="noopener">Release on GitHub</a>{% endif %}</div>
+  <pre class="notes">{{ st.notes or 'No release notes.' }}</pre>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>How to update</h2>
+  <p class="muted">Your settings, devices, users and backups are kept: updates never touch <code>.env</code>,
+    <code>config/</code> or <code>panel-data/</code>.</p>
+  <div class="seg tabs" role="tablist">
+    <a href="#" class="on" data-tab="git" onclick="return upTab(this)">Installed with git</a>
+    <a href="#" data-tab="portainer" onclick="return upTab(this)">Portainer / prebuilt image</a>
+  </div>
+  <section class="tab" data-tab="git">
+    <p>In the folder you installed the panel in:</p>
+    <pre class="cmd">git fetch --tags --force --prune --prune-tags
+git checkout -q "$(git tag -l 'v*' --sort=-v:refname | head -n1)"
+sudo docker compose pull
+sudo docker compose up -d</pre>
+    <p class="muted">With HTTPS through the included Caddy, first run
+      <code>sudo docker compose --profile https build --pull caddy</code>, and add <code>--profile https</code> to
+      the last command. If you build the panel yourself, use <code>up -d --build</code>.</p>
+  </section>
+  <section class="tab" data-tab="portainer" hidden>
+    <ol>
+      <li>If the stack pins a version (<code>PANEL_VERSION</code>), set it to <code>{{ st.latest or 'the new version' }}</code>;
+        with <code>latest</code> leave it.</li>
+      <li>Open the stack, click <b>Update the stack</b>, tick <b>Re-pull image and redeploy</b>, and confirm.</li>
+    </ol>
+    <p class="muted">Without Portainer: <code>docker compose pull &amp;&amp; docker compose up -d</code> in the stack's folder.</p>
+  </section>
+</div>
+<script>
+function upTab(a) {
+  const box = a.closest('.card');
+  box.querySelectorAll('.tabs a').forEach(x => x.classList.toggle('on', x === a));
+  box.querySelectorAll('section.tab').forEach(s => s.hidden = s.dataset.tab !== a.dataset.tab);
+  return false;
+}
+</script>
+{% endblock %}

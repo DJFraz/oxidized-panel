@@ -543,7 +543,7 @@ _ox = 'target="_blank" rel="noopener" class="ext"'
 assert _ox in get("/changes", cl=op) and _ox not in get("/changes", cl=vw), "sidebar link for operators, on every page"
 assert 'class="oxweb"' not in get("/", cl=op), "no longer in the Devices toolbar"
 assert core.VERSION == open(os.path.join(os.path.dirname(core.__file__), "VERSION")).read().strip() != "unknown"
-assert f"Oxidized Panel {core.VERSION}" in get("/changes", cl=vw), "version in the sidebar"
+assert f"<span>v{core.VERSION}</span>" in get("/changes", cl=vw), "version in the sidebar"
 r = op.get("/oxidized-web?path=/nodes%3Fa%3D1")
 assert r.headers["Location"] == "http://localhost:8641/nodes?a=1", r.headers
 r = op.get("/oxidized-web?path=//evil.com"); assert r.headers["Location"] == "http://localhost:8641/"
@@ -640,7 +640,7 @@ assert core.local_time("2026-12-23 17:00:00 +0000") == "2026-12-23 09:00:00"
 assert core.local_time("2026-12-23 09:00:00") == "2026-12-23 09:00:00"                # no zone: as it is
 assert core.local_time("") == "" and core.local_time(None) == "" and core.local_time("soon") == "soon"
 h = get("/node/default/10.20.0.1"); assert "2026-12-23 02:00:00" in h, "last run in local time"   # fake: 10:00 UTC
-assert "Times: America/Los_Angeles" in h
+assert ">America/Los_Angeles</span>" in h, "time zone in the sidebar footer"
 del os.environ["TZ"]; _time.tzset()
 print("10 time zone ok")
 # ---------- security
@@ -777,4 +777,30 @@ assert any("history is kept" in m for _, m in fl_after())
 post("/extra-devices/remove", {"hostname": "csv-1"}, 403, cl=op2, tok=OT2)
 assert "+ Add device" in get("/") and "+ Add device" not in get("/", cl=op2) and "openDev();" in get("/extra-devices?add=1")
 print("13 extra devices ok")
+# ---------- update check: GitHub's newest release, shown to admins only
+import updates
+REL = {"status": 200, "tag": "v99.1.0"}
+class GH(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        assert self.path == "/repos/DJFraz/oxidized-panel/releases/latest", self.path
+        b = json.dumps({"tag_name": REL["tag"], "html_url": "https://github.com/DJFraz/oxidized-panel/releases/tag/" + REL["tag"],
+                        "body": "## New\n- <script>alert(1)</script> things", "published_at": "2027-01-02T03:04:05Z"}).encode()
+        self.send_response(REL["status"]); self.end_headers(); self.wfile.write(b)
+gh = HTTPServer(("127.0.0.1", 0), GH); threading.Thread(target=gh.serve_forever, daemon=True).start()
+updates.API = f"http://127.0.0.1:{gh.server_address[1]}"
+assert updates.newer("1.10.0", "1.9.9") and not updates.newer("1.0.0", "1.0.0") and not updates.newer("2.0.0-beta.1", "1.0.0")
+assert not updates.newer("2.0.0", "dev") and updates.available() is None
+assert "Update available" not in get("/")
+post("/update/check", {}); assert any("99.1.0 is available" in m for _, m in flashes())
+h = get("/"); assert "Update available: 99.1.0" in h
+h = get("/update"); assert "update available" in h and "&lt;script&gt;alert(1)" in h and "<script>alert(1)" not in h and "2027-01-02" in h
+assert "Update available" not in get("/", cl=op2), "admins only"
+get("/update", 403, cl=op2); post("/update/check", {}, 403, cl=op2, tok=OT2)
+REL["tag"] = "v" + core.VERSION; post("/update/check", {}); assert any("up to date" in m for _, m in flashes()) and "Update available" not in get("/")
+REL["status"] = 500; post("/update/check", {}); assert any("check for updates: GitHub answered 500" in m for _, m in flashes())
+REL["tag"] = "v0.0.1-rc.1"; REL["status"] = 200; post("/update/check", {}); assert any("unexpected name" in m for _, m in flashes())
+assert updates.load()["latest"] == core.VERSION, "a bad answer keeps the last good result"
+gh.shutdown()
+print("14 update check ok")
 print("ALL PANEL TESTS PASSED")

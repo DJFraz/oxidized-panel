@@ -70,14 +70,22 @@ document.addEventListener('keydown', function (e) {
     <a href="{{ url_for('help_restore') }}" class="{{ 'on' if ep == 'help_restore' }}">Restoring configs</a>
   </nav>
   <div class="foot">
-    <a href="{{ url_for('account') }}" class="who">{{ user }} <span>{{ role }}</span></a>
-    <div class="tz muted" title="Times in the panel are shown in this time zone (TZ in docker-compose.yml)">Times: {{ tz }}</div>
-    <div class="tz muted">Oxidized Panel {{ version }}</div>
-    <div class="row between">
+    {% if update %}<a class="update-pill" href="{{ url_for('update_page') }}" title="See what's new and how to update">
+      <span class="dot"></span>Update available: {{ update.version }}</a>{% endif %}
+    <a href="{{ url_for('account') }}" class="who" title="Your account: password and sessions">
+      <span class="avatar" aria-hidden="true">{{ (user or '?')[0]|upper }}</span>
+      <span class="who-text"><span class="who-name">{{ user }}</span><span class="who-role">{{ role }}</span></span>
+    </a>
+    <div class="foot-actions">
       <button type="button" id="theme-btn" class="theme" onclick="cycleTheme()" title="Theme: Auto (follows your system), Light or Dark">◐ Auto</button>
       <form method="post" action="{{ url_for('logout') }}" class="inline">
-        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Log out</button>
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="theme" title="Log out">Log out</button>
       </form>
+    </div>
+    <div class="foot-meta">
+      {% if role == 'admin' %}<a href="{{ url_for('update_page') }}" title="Version and updates">v{{ version }}</a>{% else %}<span>v{{ version }}</span>{% endif %}
+      <span aria-hidden="true">·</span>
+      <span title="Times in the panel are shown in this time zone (TZ in docker-compose.yml)">{{ tz }}</span>
     </div>
   </div>
 </aside>

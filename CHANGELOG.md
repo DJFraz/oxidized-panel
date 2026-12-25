@@ -20,6 +20,9 @@ New:
 - Older SSH algorithms (host key, key exchange, ciphers, MACs) per device, model or group, without editing the
   raw config (#3).
 - Tag suggestions when adding tags (#8).
+- Update check: admins see "Update available" in the sidebar when a newer release is out, with release notes and
+  update steps on a new Updates page. Checks GitHub twice a day; `PANEL_UPDATE_CHECK=0` turns it off.
+- Tidier sidebar footer: account with role, theme and log out buttons, version and time zone.
 - Messages after an action pop up in the bottom-right corner; errors stay until closed.
 
 ## 1.0.0 (2026-12-23)

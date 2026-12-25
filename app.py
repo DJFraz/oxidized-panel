@@ -30,6 +30,7 @@ import extra_devices
 import oxmodels
 import oxweb
 import runner
+import updates
 from core import dig, put
 
 HOOK_NAME = "push_to_github"
@@ -71,6 +72,7 @@ except Exception as _e:  # noqa: BLE001 - the panel must start even if Oxidized'
     print(f"Starter config not written: {_e}", flush=True)
 if os.environ.get("PANEL_MONITOR", "1") == "1":
     monitor.start_background()
+    updates.start_background()
 
 
 # --------------------------------------------------------------------------- auth, roles, csrf, audit
@@ -149,7 +151,8 @@ def security_headers(resp):
 @app.context_processor
 def inject_globals():
     return {"csrf": session.get("csrf", ""), "user": session.get("user"), "role": session.get("role"), "can": can,
-            "tz": core.tz_name(), "version": core.VERSION}
+            "tz": core.tz_name(), "version": core.VERSION,
+            "update": updates.available() if session.get("role") == "admin" else None}
 
 
 @app.errorhandler(403)
@@ -1655,6 +1658,32 @@ def service_restart():
     except Exception as e:  # noqa: BLE001
         flash(f"Restart failed: {e}", "error")
     return redirect(url_for("service"))
+
+
+@app.get("/update")
+@require("admin")
+def update_page():
+    st = updates.load()
+    checked = (core.local_time(datetime.datetime.fromtimestamp(st["checked"], datetime.timezone.utc).isoformat())
+               if st.get("checked") else "")
+    return render_template("update.html", st=st, enabled=updates.ENABLED, newer=updates.newer, checked_text=checked,
+                           repo=updates.REPO, every_h=updates.EVERY // 3600)
+
+
+@app.post("/update/check")
+@require("admin")
+def update_check():
+    if not updates.ENABLED:
+        flash("Update checks are turned off (PANEL_UPDATE_CHECK=0).", "error")
+        return redirect(url_for("update_page"))
+    st = updates.check()
+    if st.get("error"):
+        flash(f"Couldn't check for updates: {st['error']}", "error")
+    elif updates.newer(st.get("latest")):
+        flash(f"Version {st['latest']} is available.", "ok")
+    else:
+        flash(f"You're up to date ({core.VERSION}).", "ok")
+    return redirect(url_for("update_page"))
 
 
 @app.post("/service/restore")
