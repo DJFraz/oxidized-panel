@@ -22,6 +22,10 @@ New:
 - Tag suggestions when adding tags (#8).
 - Raw config no longer shows secrets: passwords, enable, tokens and header values appear as `<hidden:…>`
   placeholders, which keep their value on save; type over one to change it. Comments and layout are kept.
+- More Oxidized settings in the GUI: time limit per backup, default model, DNS lookups, HTTPS certificate checks,
+  queue behaviour and run history (Settings, now in sections, with Oxidized's defaults shown); SSH login methods,
+  key file, no exec and no keepalive (Settings, and per model or group on Credentials); connection methods per
+  model or group. A blank number goes back to Oxidized's default.
 - Update check: admins see "Update available" in the sidebar when a newer release is out, with release notes and
   update steps on a new Updates page. Checks GitHub twice a day; `PANEL_UPDATE_CHECK=0` turns it off.
 - Tidier sidebar footer: account with role, theme and log out buttons, version and time zone.

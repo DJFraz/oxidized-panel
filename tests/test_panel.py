@@ -823,4 +823,38 @@ flashes()
 assert core.load_config()[0]["password"] == "brand-new-pw"
 core.write_config_text(before)
 print("15 raw config secrets hidden ok")
+# ---------- more Oxidized settings in the GUI
+before = core.read_config_text()
+cfg = core.load_config()[0]
+for k in ("resolve_dns", "use_max_threads", "next_adds_job"): cfg.pop(k, None)
+cfg.get("input", {}).pop("http", None); core.save_config(cfg)
+form = {"interval": str(cfg.get("interval", 3600)), "threads": "", "timeout": "", "retries": "", "timelimit": "600",
+        "history_size": "25", "model": "RouterOS", "remove_secret": "1", "inputs": ["ssh", "telnet"],
+        "next_adds_job": "1", "auth_methods": ["publickey", "password"], "ssh_keys": "/home/oxidized/.config/oxidized/keys/id_ed25519",
+        "ssh_no_keepalive": "1", "resolve_dns": "1", "http_ssl_verify": "1"}
+post("/settings", form)
+c2 = core.load_config()[0]
+assert c2["timelimit"] == 600 and c2["stats"] == {"history_size": 25} and c2["model"] == "routeros" and c2["next_adds_job"] is True
+assert "threads" not in c2 and "timeout" not in c2, "blank removes, so Oxidized's default applies"
+assert "resolve_dns" not in c2 and "use_max_threads" not in c2 and "http" not in c2.get("input", {}), ("untouched defaults aren't written", {k: c2.get(k) for k in ("resolve_dns", "use_max_threads", "input")})
+assert c2["resolve_dns"] if "resolve_dns" in c2 else True
+assert c2["vars"]["auth_methods"] == ["publickey", "password"] and c2["vars"]["ssh_no_keepalive"] is True and c2["input"]["default"] == "ssh, telnet"
+h = get("/settings"); assert 'value="600"' in h and "Oxidized&#39;s default: 30" in h or "Oxidized's default: 30" in h
+post("/settings", {**form, "resolve_dns": ""}); assert core.load_config()[0]["resolve_dns"] is False, "turning a default off is written"
+post("/settings", {**form, "model": "nosuch"}); assert any("no model called nosuch" in m for k, m in flashes() if k == "error")
+post("/settings", {**form, "timelimit": "abc"}); assert any("whole number" in m for k, m in flashes() if k == "error")
+post("/settings", {**form, "ssh_keys": "keys/id; rm -rf /"}); assert any("SSH key file" in m for k, m in flashes() if k == "error")
+post("/settings", {**form, "auth_methods": [], "ssh_keys": "", "ssh_no_keepalive": ""})
+assert not any(k in (core.load_config()[0].get("vars") or {}) for k in ("auth_methods", "ssh_keys", "ssh_no_keepalive"))
+# per model / group: connection methods and SSH login options
+post("/credentials", {"action": "save", "kind": "models", "name": "ios", "username": "u", "inputs": ["telnet"], "ssh_no_exec": "1"})
+m = core.load_config()[0]["models"]["ios"]; assert m["input"] == "telnet" and m["vars"] == {"ssh_no_exec": True}, m
+h = get("/credentials"); assert "connects by telnet" in h and "SSH login options" in h
+post("/credentials", {"action": "save", "kind": "models", "name": "ios", "username": "u2"})        # add form: blank keeps
+m = core.load_config()[0]["models"]["ios"]; assert m["input"] == "telnet" and m["vars"]["ssh_no_exec"] is True and m["username"] == "u2"
+post("/credentials", {"action": "save", "kind": "models", "orig": "ios", "name": "ios", "username": "u2"})   # edit: cleared
+m = core.load_config()[0]["models"]["ios"]; assert "input" not in m and "vars" not in m, m
+post("/credentials", {"action": "delete", "kind": "models", "name": "ios"})
+core.write_config_text(before)
+print("16 more settings in the GUI ok")
 print("ALL PANEL TESTS PASSED")

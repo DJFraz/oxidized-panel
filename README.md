@@ -546,7 +546,8 @@ separate command account limited to the panel server's address (see Running comm
   hours; changing or resetting a password logs that user out everywhere. Cookies are HttpOnly, SameSite=Strict,
   and HTTPS-only behind a proxy. Every form has a CSRF token.
 * Pages are sent with a Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff` and `Cache-Control: no-store`.
-  Passwords are never sent back to the browser: forms only show whether one is set.
+  Passwords are never sent back to the browser: forms only show whether one is set, and the Raw config editor
+  shows each secret as a `<hidden:…>` placeholder that keeps its value when saved.
 * Oxidized's own web pages have no login, so publish no port for Oxidized: the panel serves them behind its login
   (operator or higher) and refuses requests started from other websites.
 * The device list for Oxidized (`/source/nodes.json`) includes each device's backup login. It needs the source

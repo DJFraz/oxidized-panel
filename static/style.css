@@ -68,6 +68,9 @@ button[disabled] { opacity: .5; cursor: not-allowed; }
 .good-text { color: var(--good); font-weight: 600; }
 .bad-text { color: var(--bad); font-weight: 600; }
 .nowrap { white-space: nowrap; }
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 4px 24px; }
+.settings-grid .setting .help { margin-top: 2px; }
+.ssh-opts .checks { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin: 6px 0; }
 .entry-head { margin: 14px 0 6px; font-size: 13px; }
 form.entry-form.editing { outline: 2px solid var(--accent); outline-offset: 6px; border-radius: 6px; }
 dialog.modal details.more { padding: 10px 0 6px; border-top: 1px solid var(--line); }

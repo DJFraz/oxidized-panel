@@ -1219,8 +1219,20 @@ def credentials():
                         _set_var(entry, "enable", True)            # Oxidized: run enable, no password asked
                     elif request.form.get("enable"):
                         _set_var(entry, "enable", request.form["enable"])
-                    for k, v in _legacy_ssh_form(prefilled=bool(request.form.get("orig"))).items():
+                    editing = bool(request.form.get("orig"))
+                    for k, v in _legacy_ssh_form(prefilled=editing).items():
                         _set_var(entry, k, v)
+                    inputs = [x for x in request.form.getlist("inputs") if x in INPUTS]
+                    if inputs:
+                        entry["input"] = ", ".join(inputs)
+                    elif editing:
+                        entry.pop("input", None)
+                    ev = entry.get("vars") if isinstance(entry.get("vars"), dict) else {}
+                    _ssh_options_form(ev, prefilled=editing)
+                    if ev:
+                        entry["vars"] = ev
+                    else:
+                        entry.pop("vars", None)
                     section[n2] = entry
                 cfg[kind] = section
                 if not section:
@@ -1247,16 +1259,23 @@ def credentials():
                         "ssh_port": dig(e, "vars", "ssh_port", default=""),
                         "enable": "" if en in (None, False, "") else ("no password" if en is True else "password set"),
                         "legacy": {k: dig(e, "vars", k, default="") or "" for k in core.LEGACY_SSH_VARS},
-                        "other": sorted(k for k in e if k not in ("username", "password", "vars")) +
+                        "inputs": [x.strip() for x in str(e.get("input") or "").split(",") if x.strip()],
+                        "ssh": _ssh_options(e.get("vars")),
+                        "other": sorted(k for k in e if k not in ("username", "password", "vars", "input")) +
                                  (["older SSH algorithms"] if any(dig(e, "vars", k) for k in core.LEGACY_SSH_VARS)
-                                  else [])})
+                                  else []) +
+                                 (["connects by " + e["input"]] if e.get("input") else []) +
+                                 (["SSH login options"] if any(dig(e, "vars", k) for k in
+                                                               ("auth_methods", "ssh_keys", "ssh_no_exec",
+                                                                "ssh_no_keepalive")) else [])})
         return out
 
     st = core.load_state()
     pc = st["push_creds"]
     g = {"username": (cfg or {}).get("username", ""), "has_password": bool((cfg or {}).get("password")),
          "ssh_port": dig(cfg or {}, "vars", "ssh_port", default="")}
-    return render_template("credentials.html", err=err, g=g, all_models=oxmodels.known(),
+    return render_template("credentials.html", err=err, g=g, all_models=oxmodels.known(), all_inputs=INPUTS,
+                           auth_methods=AUTH_METHODS, key_hint=core.OX_HOME_DIR + "/keys/id_ed25519",
                            models=rows((cfg or {}).get("models")) if cfg else [],
                            groups=rows((cfg or {}).get("groups")) if cfg else [],
                            pd={"username": pc["default"].get("username", ""),
@@ -1266,19 +1285,93 @@ def credentials():
 
 # --------------------------------------------------------------------------- settings & raw config
 
+# (key, label, path in Oxidized's config, type, Oxidized's default, help). A blank number or text field removes the
+# setting, so Oxidized uses its default; a tick box always writes true or false.
 SETTINGS = [
-    ("interval", "Backup interval (seconds)", ("interval",), int, "How often each device is backed up. 86400 = daily."),
-    ("threads", "Parallel threads", ("threads",), int, "Devices backed up at the same time."),
-    ("timeout", "Timeout (seconds)", ("timeout",), int, "Per-device connection and command timeout."),
-    ("retries", "Retries", ("retries",), int, "Extra attempts after a failure."),
-    ("remove_secret", "Hide secrets in saved configs", ("vars", "remove_secret"), bool,
-     "Strips passwords and keys. Turn off only if the device account may read secrets and you want full restores."),
-    ("ssh_secure", "Strict SSH (reject old algorithms, check host keys)", ("input", "ssh", "secure"), bool,
-     "Leave off for older RouterOS 6 and legacy gear."),
-    ("input_debug", "Record SSH session logs", ("input", "debug"), bool,
-     "Writes each session to logs/. For troubleshooting only; turn off afterwards."),
-    ("debug", "Debug logging", ("debug",), bool, "Verbose Oxidized log."),
+    ("Backups", [
+        ("interval", "Backup interval (seconds)", ("interval",), int, 3600, "How often each device is backed up. 86400 = daily."),
+        ("threads", "Parallel threads", ("threads",), int, 30, "Devices backed up at the same time."),
+        ("timeout", "Timeout (seconds)", ("timeout",), int, 20, "Per-device connection and command timeout."),
+        ("timelimit", "Time limit per backup (seconds)", ("timelimit",), int, 300,
+         "A backup still running after this long is stopped, so one stuck device can't hold a thread."),
+        ("retries", "Retries", ("retries",), int, 3, "Extra attempts after a failure."),
+        ("remove_secret", "Hide secrets in saved configs", ("vars", "remove_secret"), bool, False,
+         "Strips passwords and keys. Turn off only if the device account may read secrets and you want full restores."),
+        ("model", "Default model", ("model",), "model", "junos",
+         "Used for a device that comes with no model. The panel gives every device one, so this rarely matters."),
+    ]),
+    ("Connections", [
+        ("resolve_dns", "Look up device names in DNS", ("resolve_dns",), bool, True,
+         "Off: Oxidized connects to the address the panel gives as it is."),
+        ("ssh_secure", "Strict SSH (reject old algorithms, check host keys)", ("input", "ssh", "secure"), bool, False,
+         "Leave off for older RouterOS 6 and legacy gear."),
+        ("http_ssl_verify", "Check HTTPS certificates", ("input", "http", "ssl_verify"), bool, True,
+         "For models that back up over HTTPS. Turn off for devices with self-signed certificates."),
+    ]),
+    ("Queue", [
+        ("next_adds_job", "\"Back up now\" starts at once", ("next_adds_job",), bool, False,
+         "Starts an extra thread for a device queued with Back up now, instead of waiting for a free one."),
+        ("use_max_threads", "Always use every thread", ("use_max_threads",), bool, False,
+         "Off: Oxidized starts only as many threads as it needs to finish a round within the interval."),
+        ("history_size", "Runs remembered per device", ("stats", "history_size"), int, 10,
+         "How many past backup runs Oxidized keeps in its status (shown on its own pages)."),
+    ]),
+    ("Troubleshooting", [
+        ("input_debug", "Record SSH session logs", ("input", "debug"), bool, False,
+         "Writes each session to logs/. For troubleshooting only; turn off afterwards."),
+        ("debug", "Debug logging", ("debug",), bool, False, "Verbose Oxidized log."),
+    ]),
 ]
+SETTINGS_FLAT = [s for _sec, items in SETTINGS for s in items]
+INPUTS = ("ssh", "telnet", "scp", "ftp", "tftp", "http")
+AUTH_METHODS = ("none", "publickey", "password", "keyboard-interactive")
+KEY_PATH_RE = re.compile(r"^/[\w./-]{1,250}$")
+
+
+def _remove_path(cfg, *path):
+    """Remove cfg[path...], and any parent mapping left empty."""
+    d, chain = cfg, []
+    for k in path[:-1]:
+        if not isinstance(d, dict) or not isinstance(d.get(k), dict):
+            return
+        chain.append((d, k)); d = d[k]
+    if isinstance(d, dict):
+        d.pop(path[-1], None)
+    for parent, k in reversed(chain):
+        if parent[k] == {}:
+            parent.pop(k)
+
+
+def _ssh_options_form(target_vars, prefilled=True):
+    """SSH login options from a form into a vars dict: auth methods, key file, no exec, no keepalive.
+    prefilled=False (a form that starts empty): leave unset what wasn't given."""
+    methods = [m for m in request.form.getlist("auth_methods") if m in AUTH_METHODS]
+    if methods:
+        target_vars["auth_methods"] = methods
+    elif prefilled:
+        target_vars.pop("auth_methods", None)
+    key = request.form.get("ssh_keys", "").strip()
+    if key:
+        if not KEY_PATH_RE.match(key):
+            raise ValueError("SSH key file: give the full path of the key file as Oxidized sees it, e.g. "
+                             f"{core.OX_HOME_DIR}/keys/id_ed25519")
+        target_vars["ssh_keys"] = key
+    elif prefilled:
+        target_vars.pop("ssh_keys", None)
+    for k in ("ssh_no_exec", "ssh_no_keepalive"):
+        if request.form.get(k):
+            target_vars[k] = True
+        elif prefilled:
+            target_vars.pop(k, None)
+
+
+def _ssh_options(v):
+    v = v if isinstance(v, dict) else {}
+    am = v.get("auth_methods")
+    return {"auth_methods": [str(x) for x in am] if isinstance(am, list) else
+                            [x.strip() for x in str(am).split(",")] if am else [],
+            "ssh_keys": v.get("ssh_keys") or "", "ssh_no_exec": bool(v.get("ssh_no_exec")),
+            "ssh_no_keepalive": bool(v.get("ssh_no_keepalive"))}
 
 
 @app.route("/settings", methods=["GET", "POST"])
@@ -1287,16 +1380,32 @@ def settings():
     cfg, err = core.load_config()
     if request.method == "POST" and cfg is not None:
         try:
-            for key, _label, path, typ, _help in SETTINGS:
+            for key, label, path, typ, default, _help in SETTINGS_FLAT:
                 if typ is bool:
-                    put(cfg, bool(request.form.get(key)), *path)
-                else:
-                    val = request.form.get(key, "").strip()
-                    if val:
-                        put(cfg, typ(val), *path)
-            inputs = [x for x in request.form.getlist("inputs") if x in ("ssh", "telnet", "scp", "ftp", "tftp")]
+                    on = bool(request.form.get(key))
+                    if dig(cfg, *path) is not None or on != default:     # don't write defaults that weren't there
+                        put(cfg, on, *path)
+                    continue
+                val = request.form.get(key, "").strip()
+                if not val:
+                    _remove_path(cfg, *path)
+                elif typ is int:
+                    if not val.isdigit() or int(val) < (0 if key == "retries" else 1):
+                        raise ValueError(f"{label}: give a whole number")
+                    put(cfg, int(val), *path)
+                elif typ == "model":
+                    if not oxmodels.is_known(val.lower()):
+                        raise ValueError(f"{label}: Oxidized has no model called {val}")
+                    put(cfg, val.lower(), *path)
+            inputs = [x for x in request.form.getlist("inputs") if x in INPUTS]
             if inputs:
                 put(cfg, ", ".join(inputs), "input", "default")
+            v = cfg.get("vars") if isinstance(cfg.get("vars"), dict) else {}
+            _ssh_options_form(v)
+            if v:
+                cfg["vars"] = v
+            else:
+                cfg.pop("vars", None)
             core.save_config(cfg)
             restart = bool(request.form.get("restart"))
             if restart:
@@ -1307,10 +1416,14 @@ def settings():
         except (ValueError, RuntimeError, OSError) as e:
             flash(f"Not saved: {e}", "error")
         return redirect(url_for("settings"))
-    rows = [{"key": k, "label": label, "value": dig(cfg or {}, *path, default=""), "type": typ.__name__, "help": h}
-            for k, label, path, typ, h in SETTINGS]
+    sections = [(sec, [{"key": k, "label": label, "type": typ if isinstance(typ, str) else typ.__name__,
+                        "value": dig(cfg or {}, *path, default=(default if typ is bool else "")),
+                        "default": default, "help": h} for k, label, path, typ, default, h in items])
+                for sec, items in SETTINGS]
     inputs = [x.strip() for x in str(dig(cfg or {}, "input", "default", default="ssh")).split(",")]
-    return render_template("settings.html", rows=rows, err=err, inputs=inputs)
+    return render_template("settings.html", sections=sections, err=err, inputs=inputs, all_inputs=INPUTS,
+                           ssh=_ssh_options((cfg or {}).get("vars")), auth_methods=AUTH_METHODS,
+                           all_models=oxmodels.known(), key_hint=core.OX_HOME_DIR + "/keys/id_ed25519")
 
 
 @app.route("/raw", methods=["GET", "POST"])

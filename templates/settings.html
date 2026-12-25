@@ -2,27 +2,48 @@
 {% block body %}
 <h1>Oxidized settings</h1>
 {% if err %}<div class="flash error">{{ err }}</div>{% else %}
-<form method="post" class="card">
+<form method="post">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  {% for r in rows %}
-    {% if r.type == 'bool' %}
-      <label class="check"><input type="checkbox" name="{{ r.key }}" value="1" {{ 'checked' if r.value is sameas true }}> {{ r.label }}</label>
-    {% else %}
-      <label>{{ r.label }} <input name="{{ r.key }}" value="{{ r.value }}" inputmode="numeric"></label>
-    {% endif %}
-    <p class="muted help">{{ r.help }}</p>
-  {% endfor %}
-  <h3>Connection methods, in the order to try</h3>
-  <div class="checks">
-    {% for m, t in [('ssh','SSH'), ('telnet','Telnet (unencrypted)'), ('scp','SCP'), ('ftp','FTP'), ('tftp','TFTP')] %}
-      <label class="check"><input type="checkbox" name="inputs" value="{{ m }}" {{ 'checked' if m in inputs }}> {{ t }}</label>
+  {% for sec, rows in sections %}
+  <div class="card">
+    <h3>{{ sec }}</h3>
+    <div class="settings-grid">
+    {% for r in rows %}
+      <div class="setting">
+      {% if r.type == 'bool' %}
+        <label class="check"><input type="checkbox" name="{{ r.key }}" value="1" {{ 'checked' if r.value is sameas true }}> {{ r.label }}</label>
+      {% elif r.type == 'model' %}
+        <label>{{ r.label }} <input name="{{ r.key }}" value="{{ r.value }}" list="all-models" placeholder="Oxidized's default: {{ r.default }}" autocomplete="off"></label>
+      {% else %}
+        <label>{{ r.label }} <input name="{{ r.key }}" value="{{ r.value }}" inputmode="numeric" placeholder="Oxidized's default: {{ r.default }}"></label>
+      {% endif %}
+        <p class="muted help">{{ r.help }}</p>
+      </div>
     {% endfor %}
+    </div>
+    {% if sec == 'Connections' %}
+    <h4>Connection methods, in the order to try</h4>
+    <div class="checks">
+      {% for m, t in [('ssh','SSH'), ('telnet','Telnet (unencrypted)'), ('scp','SCP'), ('ftp','FTP'), ('tftp','TFTP'), ('http','HTTP(S)')] %}
+        <label class="check"><input type="checkbox" name="inputs" value="{{ m }}" {{ 'checked' if m in inputs }}> {{ t }}</label>
+      {% endfor %}
+    </div>
+    <p class="muted help">Keep SSH only unless a device type needs something else. A model can't use a method it
+      doesn't support, whatever is ticked. Set it per model or group on the Credentials page.</p>
+    <details class="legacy-ssh" {{ 'open' if ssh.auth_methods or ssh.ssh_keys or ssh.ssh_no_exec or ssh.ssh_no_keepalive }}>
+      <summary>SSH login options</summary>
+      {% with so=ssh, so_scope="every device, unless a model or group sets its own" %}{% include "_ssh_options.html" %}{% endwith %}
+    </details>
+    {% endif %}
   </div>
-  <p class="muted help">Keep SSH only unless a device type needs something else. A model can't use a method it
-    doesn't support, whatever is ticked.</p>
-  <label class="check"><input type="checkbox" name="restart" value="1" checked> Restart Oxidized after saving</label>
-  <button class="primary">Save settings</button>
+  {% endfor %}
+  <datalist id="all-models">{% for m in all_models %}<option value="{{ m }}">{% endfor %}</datalist>
+  <div class="row">
+    <label class="check"><input type="checkbox" name="restart" value="1" checked> Restart Oxidized after saving</label>
+    <button class="primary">Save settings</button>
+  </div>
 </form>
-<p class="muted">Anything else (output types, other hooks, model mappings) is on the Raw config page.</p>
+<p class="muted">Logins, enable and SSH settings per model or group are on the Credentials page. Hooks, output and
+  the device source stay on the Raw config page (the panel manages the source and output itself).</p>
 {% endif %}
 {% endblock %}
