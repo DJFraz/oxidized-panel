@@ -1005,5 +1005,6 @@ for f in _g.glob(os.path.join(os.path.dirname(A.__file__), "templates", "*.html"
     assert "navigator.clipboard" not in open(f).read() or f.endswith("base.html"), f"{f}: use data-copy, not the clipboard API directly"
 assert "closest('[data-copy]')" in get("/account"), "the copy handler loads on every page, with or without a message"
 assert 'data-copy="pub"' in open(os.path.join(os.path.dirname(A.__file__), "templates", "github.html")).read()
+assert re.search(r'href="/static/style\.css\?v=[0-9a-f]{10}"', get("/account")), "stylesheet address changes with its content"
 print("21 two-factor ok; copy buttons ok")
 print("ALL PANEL TESTS PASSED")

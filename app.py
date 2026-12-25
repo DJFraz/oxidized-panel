@@ -5,6 +5,7 @@ import csv
 import datetime
 import difflib
 import functools
+import hashlib
 import hmac
 import io
 import json
@@ -154,6 +155,25 @@ def security_headers(resp):
     if request.path != "/healthz" and not request.path.startswith("/static/"):
         h.setdefault("Cache-Control", "no-store")   # pages hold configs; keep them out of shared caches
     return resp
+
+
+def _static_version():
+    """Changes whenever a static file changes, so browsers fetch the new CSS/JS after an update."""
+    h = hashlib.sha256()
+    folder = os.path.join(app.root_path, "static")
+    for name in sorted(os.listdir(folder)):
+        with open(os.path.join(folder, name), "rb") as f:
+            h.update(name.encode() + f.read())
+    return h.hexdigest()[:10]
+
+
+STATIC_V = _static_version()
+
+
+@app.url_defaults
+def _static_cache_bust(endpoint, values):
+    if endpoint == "static" and "v" not in values:
+        values["v"] = STATIC_V
 
 
 @app.context_processor
