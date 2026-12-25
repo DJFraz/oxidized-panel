@@ -35,7 +35,9 @@ import updates
 from core import dig, put
 
 HOOK_NAME = "push_to_github"
-REMOTE_RE = re.compile(r"^(git@[A-Za-z0-9.-]+:[A-Za-z0-9._/-]+|ssh://[A-Za-z0-9._-]+@[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9._/-]+)$")
+# user and host start with a letter or digit, so ssh can never read them as an option
+REMOTE_RE = re.compile(r"^(git@[A-Za-z0-9][A-Za-z0-9.-]*:[A-Za-z0-9._/-]+|"
+                       r"ssh://[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*(:\d+)?/[A-Za-z0-9._/-]+)$")
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 _login_fails = {}
 
@@ -1592,7 +1594,7 @@ def _remote_host(remote):
 
 def gh_test(remote):
     user, host, port = _remote_host(remote)
-    r = subprocess.run(["ssh", *ghsync.ssh_opts(), "-p", port, "-T", f"{user}@{host}"],
+    r = subprocess.run(["ssh", *ghsync.ssh_opts(), "-p", port, "-T", "--", f"{user}@{host}"],
                        capture_output=True, text=True, timeout=40)
     out = (r.stdout + r.stderr).strip()
     return "successfully authenticated" in out.lower(), out

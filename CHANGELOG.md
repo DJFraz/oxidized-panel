@@ -8,7 +8,8 @@ Fixes:
   whatever their source. Groups set on the device page weren't checked before.
 - Log out now ends that login on the server too: a copy of the session cookie stops working (it used to keep
   working until it expired). Other logins of the same user aren't affected.
-- The panel image has an up-to-date pip (the base image's older one has known issues).
+- The panel image has up-to-date pip and setuptools (the base image's older ones have known issues).
+- GitHub remote addresses must start the user and host with a letter or digit.
 - Run commands: presets keep the account (backup or command), and the page shows which account and user a run
   logs in as; a warning when commands look like changes but the read-only account is selected (#6).
 - Changes page: list and remove backup files left behind by renamed or removed devices; removal is a commit, so

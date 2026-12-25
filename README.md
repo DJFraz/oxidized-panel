@@ -568,6 +568,8 @@ separate command account limited to the panel server's address (see Running comm
   including hooks that run commands. Give the admin role only to people you'd give root on that server. (The panel
   uses the socket only to restart Oxidized and read its state and logs; it talks to a Unix socket, so a TCP socket
   proxy such as `docker-socket-proxy` isn't supported yet.)
+* Hidden passwords (Raw config, forms) keep secrets off screens and out of screen shares. They don't stop an
+  admin who sets out to read them: an admin can point a device at a host of their own, for example.
 * Use HTTPS (see Install), and keep the panel on a management network: it has no two-factor sign-in.
 
 To report a security problem, see [SECURITY.md](SECURITY.md): please report it privately, not in a public issue.

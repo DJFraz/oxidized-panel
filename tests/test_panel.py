@@ -908,4 +908,8 @@ l1.post("/logout", data={"csrf": tk})
 assert copy.get("/").status_code == 302, "a copied cookie stops working after logout"
 assert l2.get("/").status_code == 200, "the user's other logins keep working"
 print("19 logout ok")
+for bad in ("ssh://-oProxyCommand@github.com/x/y.git", "git@-oProxyCommand:x/y.git", "ssh://git@-x/a.git"):
+    assert not A.REMOTE_RE.match(bad), bad
+assert A.REMOTE_RE.match("git@github.com:someone/configs.git") and A.REMOTE_RE.match("ssh://git@ssh.github.com:443/someone/configs.git")
+print("20 remote names ok")
 print("ALL PANEL TESTS PASSED")
