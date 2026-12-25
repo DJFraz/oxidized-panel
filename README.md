@@ -6,7 +6,7 @@ filter and act on, history and diffs, search, running commands on many devices, 
 to GitHub, and editing Oxidized's settings without touching YAML. LibreNMS can be the device source (optional).
 
 It's built and tested mostly with MikroTik RouterOS, but nothing in it is vendor-specific except the restore
-instructions (RouterOS and EdgeOS) and the default file extensions, which you can change.
+instructions (RouterOS, EdgeOS, EdgeSwitch, airOS, plus general steps) and the default file extensions, which you can change.
 
 ![Devices page](docs/screenshots/devices.png)
 
