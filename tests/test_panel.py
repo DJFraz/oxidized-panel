@@ -1000,5 +1000,9 @@ assert TF.main(["twofactor.py", "off", "nobody"]) == 1
 post("/users", {"action": "twofactor_policy", "policy": "sometimes"}, 400)
 post("/users", {"action": "twofactor_policy", "policy": "off"}, 403, cl=op2, tok=OT2)
 post("/users", {"action": "delete", "name": "tfa1", "role": "admin"})
-print("21 two-factor ok")
+import glob as _g
+for f in _g.glob(os.path.join(os.path.dirname(A.__file__), "templates", "*.html")):
+    assert "navigator.clipboard" not in open(f).read() or f.endswith("base.html"), f"{f}: use data-copy, not the clipboard API directly"
+assert 'data-copy="pub"' in open(os.path.join(os.path.dirname(A.__file__), "templates", "github.html")).read()
+print("21 two-factor ok; copy buttons ok")
 print("ALL PANEL TESTS PASSED")

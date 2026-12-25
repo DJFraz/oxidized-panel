@@ -3,6 +3,7 @@
 ## Unreleased (1.1.0)
 
 Fixes:
+- Copy buttons (deploy key, recovery codes) work on plain http:// addresses too; before, only over HTTPS.
 - Device names and groups can no longer point outside Oxidized's folder (e.g. `..` or `a/b`): refused where they're
   typed (Extra devices, bulk edit, group rules, device page, Devices editor), and never passed on to Oxidized
   whatever their source. Groups set on the device page weren't checked before.

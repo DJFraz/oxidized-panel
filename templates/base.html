@@ -101,6 +101,30 @@ document.addEventListener('keydown', function (e) {
   {% for cat, m in msgs %}<div role="{{ 'alert' if cat == 'error' else 'status' }}" class="flash {{ cat }}">{{ m }}<button type="button" class="toast-x" title="Close" aria-label="Close" onclick="closeToast(this.parentNode)">✕</button></div>{% endfor %}
 </div>
 <script>
+// Copy buttons: <button data-copy="element-id">. The clipboard API exists only on HTTPS pages and localhost, so
+// on plain http:// fall back to the older copy command; if the browser refuses that too, leave the text selected.
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-copy]');
+  if (!b) return;
+  const el = document.getElementById(b.dataset.copy);
+  if (!el) return;
+  const text = ('value' in el ? el.value : el.textContent).trim();
+  const label = b.dataset.label || (b.dataset.label = b.textContent);
+  const done = (msg) => { b.textContent = msg; setTimeout(() => b.textContent = label, 2500); };
+  if (navigator.clipboard && window.isSecureContext) {
+    try { await navigator.clipboard.writeText(text); return done('Copied'); } catch (err) {}
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (err) {}
+  ta.remove();
+  if (ok) return done('Copied');
+  if ('select' in el) { el.focus(); el.select(); }
+  else { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+  done('Selected: press Ctrl+C');
+});
 function closeToast(el) {
   if (!el || el.classList.contains('out')) return;
   el.classList.add('out');

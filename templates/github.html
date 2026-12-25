@@ -44,7 +44,7 @@ takes a deploy key.</p>
       tick <b>Allow write access</b>. It works only for that repository.</p>
     <textarea readonly rows="3" class="mono" id="pub">{{ pubkey }}</textarea>
     <div class="row">
-      <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('pub').value); this.textContent='Copied'">Copy key</button>
+      <button type="button" data-copy="pub">Copy key</button>
       <form method="post" class="inline" onsubmit="return confirm('Replace the key? The old one stops working, so you must add the new one to the repository.')">
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="genkey">
         <button class="danger">Make a new key</button>
