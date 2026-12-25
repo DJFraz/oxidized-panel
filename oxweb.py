@@ -69,6 +69,8 @@ def handle():
                         + quote("/oxidized-web?path=" + quote(path, safe=""), safe=""))
     if core.ROLES[u["role"]] < core.ROLES[MIN_ROLE]:
         abort(403, f"Oxidized's web pages need the {MIN_ROLE} role.")
+    if core.needs_twofactor_setup(core.load_state(), u):
+        abort(403, "Set up two-factor sign-in on your Account page first.")
     headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP and k.lower() != "cookie"}
     cookie = _strip_panel_cookie(request.headers.get("Cookie"))
     if cookie:

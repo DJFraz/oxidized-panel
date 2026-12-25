@@ -3,3 +3,4 @@ pyyaml==6.*
 requests==2.*
 gunicorn==23.*
 paramiko==5.*
+segno==1.6.*

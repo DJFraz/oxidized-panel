@@ -1,13 +1,73 @@
 {% extends "base.html" %}
+{% block title %}Account · Oxidized Panel{% endblock %}
 {% block body %}
 <h1>Account</h1>
+
+{% if codes %}
+<div class="card warn-card">
+  <h2>Your recovery codes</h2>
+  <p>Each one logs you in once if you lose your phone. <b>They're shown only now</b>: save them in your password
+    manager or print them, then leave this page.</p>
+  <pre class="codes" id="codes">{% for c in codes %}{{ c }}
+{% endfor %}</pre>
+  <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('codes').textContent).then(() => this.textContent = 'Copied')">Copy</button>
+</div>
+{% endif %}
+
 <div class="card narrow">
-  <h2>Change the admin password</h2>
+  <h2>Two-factor sign-in</h2>
+  {% if tfa_on %}
+    <p><span class="badge good">on</span> Logging in asks for a code from your authenticator app.
+      {{ recovery_left }} recovery code{{ 's' if recovery_left != 1 }} left.</p>
+    <details><summary>Make new recovery codes</summary>
+      <form method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="2fa_recovery">
+        <label>Current code from your app <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required></label>
+        <button>Make new codes</button>
+        <p class="muted help">The old recovery codes stop working.</p>
+      </form>
+    </details>
+    {% if not required %}
+    <details><summary>Turn off</summary>
+      <form method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="2fa_off">
+        <label>Password <input type="password" name="current" autocomplete="current-password" required></label>
+        <label>Current code from your app <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required></label>
+        <button class="danger">Turn off two-factor sign-in</button>
+      </form>
+    </details>
+    {% else %}<p class="muted">Required for your account, so it can't be turned off.</p>{% endif %}
+  {% elif setup %}
+    <ol class="steps">
+      <li>In your authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, Authy…)
+        add an account and scan this code:
+        <div class="qr">{{ setup.svg|safe }}</div>
+        <span class="muted">Can't scan it? Enter this key: <code class="key">{{ setup.key }}</code></span></li>
+      <li>Enter the 6-digit code the app shows:
+        <form method="post" class="row">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="2fa_confirm">
+          <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required autofocus style="max-width: 10em">
+          <button class="primary">Turn on</button>
+        </form></li>
+    </ol>
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="2fa_cancel">
+      <button class="link-button">Cancel</button></form>
+  {% else %}
+    {% if required %}<div class="flash error">Two-factor sign-in is required for your account. Set it up to continue.</div>{% endif %}
+    <p class="muted">After your password, logging in also asks for a code from an authenticator app on your phone, so
+      a stolen password alone isn't enough.</p>
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="2fa_start">
+      <button class="primary">Set up two-factor sign-in</button></form>
+  {% endif %}
+</div>
+
+<div class="card narrow">
+  <h2>Change your password</h2>
   <form method="post">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>Current password <input type="password" name="current" required></label>
-    <label>New password (12+ characters) <input type="password" name="new" minlength="12" required></label>
-    <label>New password again <input type="password" name="confirm" minlength="12" required></label>
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="password">
+    <label>Current password <input type="password" name="current" autocomplete="current-password" required></label>
+    <label>New password (12+ characters) <input type="password" name="new" minlength="12" autocomplete="new-password" required></label>
+    <label>New password again <input type="password" name="confirm" minlength="12" autocomplete="new-password" required></label>
     <button class="primary">Change password</button>
   </form>
 </div>

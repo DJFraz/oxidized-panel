@@ -52,7 +52,8 @@ _lock = threading.RLock()
 
 DEFAULT_STATE = {
     "secret_key": None,
-    "users": {},                 # name -> {"hash": ..., "role": viewer|operator|admin}
+    "users": {},                 # name -> {"hash": ..., "role": viewer|operator|admin, "totp"?: {...}}
+    "twofactor_policy": "off",   # off | admins | all: who must use two-factor sign-in (twofactor.py)
     "librenms_url": "",
     "librenms_token": "",
     "librenms_verify_tls": True,
@@ -148,6 +149,13 @@ def revoke_session(sid):
             json.dump(d, f)
         os.chmod(tmp, 0o600)
         os.replace(tmp, REVOKED_FILE)
+
+
+def needs_twofactor_setup(st, user):
+    """True when the policy requires two-factor sign-in for this user and it isn't set up yet."""
+    import twofactor
+    return bool(user) and not user.get("totp") and \
+        twofactor.required_for(st.get("twofactor_policy", "off"), user.get("role"))
 
 
 def session_matches(sess, user):

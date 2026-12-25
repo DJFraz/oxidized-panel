@@ -16,6 +16,9 @@ Fixes:
   history stays (#7).
 
 New:
+- Two-factor sign-in with an authenticator app (codes usable once, lockout after 5 wrong ones) and one-time recovery
+  codes. Each user sets it up on the Account page; on the Users page admins can require it for admins or for
+  everyone and reset it for a user. A server command turns it off for a user as a last resort.
 - Extra devices page: add, edit and remove devices with a form (model, group and tag suggestions, own login,
   Test connection), checks before saving, and CSV import with a preview (#4).
 - Source & filters: map LibreNMS OS names to Oxidized models, e.g. `edgeosolt` → `edgeos` (#1).

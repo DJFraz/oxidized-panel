@@ -9,11 +9,17 @@
   </dl>
 </div>
 <table>
-  <thead><tr><th>User</th><th>Role</th><th></th></tr></thead>
+  <thead><tr><th>User</th><th>Role</th><th>Two-factor</th><th></th></tr></thead>
   <tbody>
   {% for name, r in users %}
   <tr><td><b>{{ name }}</b>{% if name == user %} <span class="muted">(you)</span>{% endif %}</td><td>{{ r }}</td>
-    <td>{% if name != user %}
+    <td>{% if tfa[name] %}<span class="badge good">on</span>
+      <form method="post" class="inline" data-name="{{ name }}" onsubmit="return confirm('Reset two-factor sign-in for ' + this.dataset.name + '? They log in with their password and set it up again; their sessions end.')">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="reset_2fa">
+        <input type="hidden" name="name" value="{{ name }}"><input type="hidden" name="role" value="{{ r }}">
+        <button class="small">Reset</button></form>
+      {% elif required(r) %}<span class="badge bad">required, not set up</span>{% else %}<span class="muted">off</span>{% endif %}</td>
+    <td class="nowrap">{% if name != user %}
       <form method="post" class="inline" data-name="{{ name }}" onsubmit="return confirm('Delete user ' + this.dataset.name + '?')">
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete">
         <input type="hidden" name="name" value="{{ name }}"><input type="hidden" name="role" value="{{ r }}">
@@ -21,6 +27,17 @@
   {% endfor %}
   </tbody>
 </table>
+<form method="post" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="twofactor_policy">
+  <h2>Two-factor sign-in</h2>
+  <p class="muted">Each user turns it on on their Account page, with an authenticator app. When it's required, anyone
+    it covers who hasn't set it up is sent straight to set it up after logging in. If someone loses their phone and
+    their recovery codes, Reset it here.</p>
+  <div class="row">
+    <select name="policy">{% for k, label in policies.items() %}<option value="{{ k }}" {{ 'selected' if k == policy }}>{{ label }}</option>{% endfor %}</select>
+    <button class="primary">Save</button>
+  </div>
+</form>
 <form method="post" class="card grid3">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="save">
   <h2 style="grid-column: 1 / -1">Add a user or change one</h2>

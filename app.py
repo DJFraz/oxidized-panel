@@ -31,6 +31,7 @@ import oxmodels
 import oxweb
 import rawmask
 import runner
+import twofactor
 import updates
 from core import dig, put
 
@@ -94,6 +95,9 @@ def require(role="viewer"):
                 session.clear()
                 return redirect(url_for("login"))
             session["role"] = u["role"]
+            if core.needs_twofactor_setup(st, u) and request.endpoint not in ("account", "logout"):
+                flash("Set up two-factor sign-in to continue: it's required for your account.", "error")
+                return redirect(url_for("account"))
             if core.ROLES[u["role"]] < core.ROLES[role]:
                 abort(403, f"This needs the {role} role.")
             return f(*a, **kw)
@@ -193,12 +197,16 @@ def login():
         ok = check_password_hash(u["hash"] if u else _DUMMY_HASH, request.form.get("password", ""))
         if u and ok:
             _login_fails.pop(ip, None)
-            session.clear()
-            session.permanent = True
-            session.update(user=name, role=u["role"], csrf=secrets.token_hex(16), sv=u.get("sv", ""),
-                           sid=secrets.token_hex(16))
+            nxt = safe_next(request.args.get("next", ""))
+            if u.get("totp"):
+                # password right; no access until the code is: only this, not "user", goes in the session
+                session.clear()
+                session.update(tfa_user=name, tfa_until=time.time() + 300, tfa_sv=u.get("sv", ""),
+                               tfa_next=nxt, csrf=secrets.token_hex(16))
+                return redirect(url_for("login_code"))
+            _start_session(name, u)
             core.audit(name, ip, "login")
-            return redirect(safe_next(request.args.get("next", "")) or url_for("dashboard"))
+            return redirect(nxt or url_for("dashboard"))
         fails += 1
         _login_fails[ip] = (fails, time.time() + 60 if fails >= 5 else 0)
         core.audit(name or "-", ip, "login failed")
@@ -206,6 +214,67 @@ def login():
         flash("Wrong username or password.", "error")
         return render_template("login.html", username=name[:64])   # keep what was typed, ask for the password again
     return render_template("login.html")
+
+
+def _start_session(name, u):
+    session.clear()
+    session.permanent = True
+    session.update(user=name, role=u["role"], csrf=secrets.token_hex(16), sv=u.get("sv", ""),
+                   sid=secrets.token_hex(16))
+
+
+_code_fails = {}       # username -> (failures, locked until): wrong two-factor codes, whatever the address
+
+
+@app.route("/login/code", methods=["GET", "POST"])
+def login_code():
+    name = session.get("tfa_user")
+    st = core.load_state()
+    u = st["users"].get(name) if name else None
+    if not u or not u.get("totp") or session.get("tfa_until", 0) < time.time() or \
+            session.get("tfa_sv") != u.get("sv", ""):
+        session.clear()
+        flash("Log in again.", "error")
+        return redirect(url_for("login"))
+    if request.method == "POST":
+        ip = request.remote_addr or "?"
+        fails, until = _code_fails.get(name, (0, 0))
+        if until > time.time():
+            flash(f"Too many wrong codes. Try again in {int(until - time.time())} s.", "error")
+            return render_template("login_code.html")
+        entered = request.form.get("code", "")
+        how = {}
+
+        def fn(s):
+            uu = s["users"].get(name)
+            t = (uu or {}).get("totp")
+            if not t:
+                return
+            step = twofactor.check_code(t["secret"], entered, t.get("last_step", 0))
+            if step:
+                t["last_step"] = step              # the same code can't be used twice
+                how["ok"] = "code"
+            elif twofactor.use_recovery_code(t, entered):
+                how["ok"] = "recovery"
+                how["left"] = len(t.get("recovery") or [])
+        core.update_state(fn)
+        if how.get("ok"):
+            _code_fails.pop(name, None)
+            nxt = session.get("tfa_next") or ""
+            _start_session(name, core.load_state()["users"][name])
+            if how["ok"] == "recovery":
+                core.audit(name, ip, "login with a recovery code", f"{how['left']} left")
+                flash(f"You used a recovery code; {how['left']} left. Make new ones on your Account page if you're "
+                      "running low, and check your authenticator app.", "error" if how["left"] < 3 else "ok")
+            else:
+                core.audit(name, ip, "login")
+            return redirect(nxt or url_for("dashboard"))
+        fails += 1
+        _code_fails[name] = (fails, time.time() + 60 if fails >= 5 else 0)
+        core.audit(name, ip, "two-factor code wrong")
+        time.sleep(1)
+        flash("That code isn't right. Use the current code from your app, or a recovery code.", "error")
+    return render_template("login_code.html")
 
 
 @app.post("/logout")
@@ -218,28 +287,86 @@ def logout():
 @app.route("/account", methods=["GET", "POST"])
 @require("viewer")
 def account():
+    user = session["user"]
+    shown = {}                        # recovery codes: shown once, in this response only (never in the cookie)
     if request.method == "POST":
-        user = session["user"]
+        action = request.form.get("action", "password")
+        out = {}
 
         def fn(st):
             u = st["users"][user]
-            if not check_password_hash(u["hash"], request.form.get("current", "")):
-                return "Current password is wrong."
-            if len(request.form.get("new", "")) < 12:
-                return "New password must be at least 12 characters."
-            if request.form["new"] != request.form.get("confirm"):
-                return "New passwords don't match."
-            u["hash"] = generate_password_hash(request.form["new"])
-            u["sv"] = secrets.token_hex(8)          # logs out every other session of this user
+            t = u.get("totp")
+            if action == "password":
+                if not check_password_hash(u["hash"], request.form.get("current", "")):
+                    return "Current password is wrong."
+                if len(request.form.get("new", "")) < 12:
+                    return "New password must be at least 12 characters."
+                if request.form["new"] != request.form.get("confirm"):
+                    return "New passwords don't match."
+                u["hash"] = generate_password_hash(request.form["new"])
+            elif action == "2fa_start":
+                if t:
+                    return "Two-factor sign-in is already on."
+                u["totp_pending"] = twofactor.new_secret()
+                return None                              # sessions stay: nothing has changed yet
+            elif action == "2fa_cancel":
+                u.pop("totp_pending", None)
+                return None
+            elif action == "2fa_confirm":
+                secret = u.get("totp_pending")
+                if not secret:
+                    return "Start the setup again."
+                step = twofactor.check_code(secret, request.form.get("code"), 0)
+                if not step:
+                    return "That code isn't right. Check the time on your phone, and enter the current code."
+                codes, hashes = twofactor.new_recovery_codes()
+                u["totp"] = {"secret": secret, "last_step": step, "recovery": hashes}
+                u.pop("totp_pending", None)
+                out["codes"] = codes
+            elif action in ("2fa_off", "2fa_recovery"):
+                if not t:
+                    return "Two-factor sign-in isn't on."
+                if action == "2fa_off" and not check_password_hash(u["hash"], request.form.get("current", "")):
+                    return "Current password is wrong."
+                step = twofactor.check_code(t["secret"], request.form.get("code"), t.get("last_step", 0))
+                if not step:
+                    return "That code isn't right: enter the current code from your app."
+                t["last_step"] = step
+                if action == "2fa_off":
+                    if twofactor.required_for(st.get("twofactor_policy", "off"), u["role"]):
+                        return "Two-factor sign-in is required for your account, so it can't be turned off."
+                    u.pop("totp")
+                else:
+                    out["codes"], t["recovery"] = twofactor.new_recovery_codes()
+                    return None                          # same sign-in: sessions stay
+            else:
+                abort(400)
+            u["sv"] = secrets.token_hex(8)              # logs out every other session of this user
             session["sv"] = u["sv"]
             return None
         err = core.update_state(fn)
         if err:
             flash(err, "error")
         else:
-            log("password changed")
-            flash("Password changed. Any other sessions of yours are logged out.", "ok")
-    return render_template("account.html")
+            msgs = {"password": ("password changed", "Password changed. Any other sessions of yours are logged out."),
+                    "2fa_confirm": ("two-factor turned on", "Two-factor sign-in is on. Your other sessions are "
+                                    "logged out. Keep the recovery codes below somewhere safe."),
+                    "2fa_off": ("two-factor turned off", "Two-factor sign-in is off. Your other sessions are logged out."),
+                    "2fa_recovery": ("recovery codes replaced", "New recovery codes made; the old ones no longer work.")}
+            if action in msgs:
+                log(msgs[action][0])
+                flash(msgs[action][1], "ok")
+            shown = out
+    st = core.load_state()
+    u = st["users"][user]
+    pending = u.get("totp_pending")
+    setup = None
+    if pending and not u.get("totp"):
+        uri = twofactor.otpauth_uri(pending, user)
+        setup = {"svg": twofactor.qr_svg(uri), "key": " ".join(pending[i:i + 4] for i in range(0, len(pending), 4))}
+    return render_template("account.html", tfa_on=bool(u.get("totp")), setup=setup, codes=shown.get("codes"),
+                           recovery_left=len((u.get("totp") or {}).get("recovery") or []),
+                           required=twofactor.required_for(st.get("twofactor_policy", "off"), u["role"]))
 
 
 @app.route("/users", methods=["GET", "POST"])
@@ -247,10 +374,38 @@ def account():
 def users():
     if request.method == "POST":
         action = request.form.get("action")
+        if action == "twofactor_policy":
+            policy = request.form.get("policy", "off")
+            if policy not in twofactor.POLICIES:
+                abort(400)
+            me = core.load_state()["users"].get(session["user"], {})
+            if twofactor.required_for(policy, me.get("role")) and not me.get("totp"):
+                flash("Set up two-factor sign-in for yourself first (Account page), then require it for others.",
+                      "error")
+                return redirect(url_for("users"))
+            core.update_state(lambda s: s.__setitem__("twofactor_policy", policy))
+            log("two-factor policy", policy)
+            flash(f"Two-factor sign-in: {twofactor.POLICIES[policy].lower()}." +
+                  ("" if policy == "off" else " Anyone it covers without it set up is sent to set it up next "
+                   "time they open a page."), "ok")
+            return redirect(url_for("users"))
         name = request.form.get("name", "").strip()
         role = request.form.get("role", "viewer")
         if not NAME_RE.match(name) or role not in core.ROLES:
             abort(400)
+        if action == "reset_2fa":
+            def reset(s):
+                uu = s["users"].get(name)
+                if uu:
+                    uu.pop("totp", None)
+                    uu.pop("totp_pending", None)
+                    uu["sv"] = secrets.token_hex(8)    # their sessions end
+                    if name == session["user"]:
+                        session["sv"] = uu["sv"]
+            core.update_state(reset)
+            log("two-factor reset", name)
+            flash(f"Two-factor sign-in reset for {name}: they log in with their password and set it up again.", "ok")
+            return redirect(url_for("users"))
 
         def fn(st):
             if action == "delete":
@@ -280,7 +435,9 @@ def users():
         return redirect(url_for("users"))
     st = core.load_state()
     return render_template("users.html", users=sorted((n, u["role"]) for n, u in st["users"].items()),
-                           roles=list(core.ROLES))
+                           roles=list(core.ROLES), tfa={n: bool(u.get("totp")) for n, u in st["users"].items()},
+                           policy=st.get("twofactor_policy", "off"), policies=twofactor.POLICIES,
+                           required=lambda r: twofactor.required_for(st.get("twofactor_policy", "off"), r))
 
 
 @app.route("/audit")

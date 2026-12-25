@@ -59,6 +59,8 @@ devices and documentation addresses.
 
 **Users and security**
 * Users with three roles: viewer, operator and admin
+* Two-factor sign-in with an authenticator app, with one-time recovery codes; optional, or required for admins or
+  for everyone
 * Audit log of every login and every change made through the panel
 * Optional HTTPS with Caddy; passwords hashed with scrypt; device SSH keys checked after first use
 
@@ -420,8 +422,8 @@ login across ports but not across names.
    port from step 2. If your name points at your internet connection's public address and the router forwards
    only 443, the Oxidized link fails with "refused to connect". On your own network, the simplest fix is a local
    DNS record (for example in Pi-hole or your router) that points the name at NPM's LAN address. Away from home,
-   use a VPN rather than forwarding ports: the panel holds device passwords and has no two-factor sign-in, so it
-   shouldn't be reachable from the internet. If you do forward ports, add an NPM **Access List** that allows only
+   use a VPN rather than forwarding ports: the panel holds device passwords, so it shouldn't be reachable from the
+   internet, even with two-factor sign-in on. If you do forward ports, add an NPM **Access List** that allows only
    your own addresses.
 
 Log in at `https://<name>` and click **Oxidized** in the menu: it opens `https://<name>:8443` without asking you to
@@ -544,8 +546,13 @@ separate command account limited to the panel server's address (see Running comm
 
 * Roles: **viewer** (read), **operator** (back up, run read-only commands, Oxidized web), **admin** (everything).
 * Logins lock for 60 s after 5 failures per address, and take the same time for unknown users. Sessions last 12
-  hours; changing or resetting a password logs that user out everywhere. Cookies are HttpOnly, SameSite=Strict,
-  and HTTPS-only behind a proxy. Every form has a CSRF token.
+  hours; changing or resetting a password logs that user out everywhere, and Log out ends that login on the server
+  too. Cookies are HttpOnly, SameSite=Strict, and HTTPS-only behind a proxy. Every form has a CSRF token.
+* Two-factor sign-in (Account page): 6-digit codes from an authenticator app (TOTP), each usable once; 5 wrong codes
+  lock that user's code step for 60 s; 10 one-time recovery codes, stored as hashes. Until the code is right, a
+  login gets nothing, Oxidized's web pages included. On the Users page an admin can require it for admins or for
+  everyone, and reset it for someone who lost their phone. If no one who could reset it can log in, run
+  `docker exec oxidized-panel python twofactor.py off <username>` on the server.
 * Pages are sent with a Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff` and `Cache-Control: no-store`.
   Passwords are never sent back to the browser: forms only show whether one is set, and the Raw config editor
   shows each secret as a `<hidden:…>` placeholder that keeps its value when saved.
@@ -570,7 +577,9 @@ separate command account limited to the panel server's address (see Running comm
   proxy such as `docker-socket-proxy` isn't supported yet.)
 * Hidden passwords (Raw config, forms) keep secrets off screens and out of screen shares. They don't stop an
   admin who sets out to read them: an admin can point a device at a host of their own, for example.
-* Use HTTPS (see Install), and keep the panel on a management network: it has no two-factor sign-in.
+* Use HTTPS (see Install), keep the panel on a management network, and turn on two-factor sign-in (required for
+  admins at least). The two-factor secrets sit in `panel-data/` with the password hashes: keep that folder's backups
+  as private as the server.
 
 To report a security problem, see [SECURITY.md](SECURITY.md): please report it privately, not in a public issue.
 

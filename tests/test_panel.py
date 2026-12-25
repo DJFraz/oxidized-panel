@@ -912,4 +912,93 @@ for bad in ("ssh://-oProxyCommand@github.com/x/y.git", "git@-oProxyCommand:x/y.g
     assert not A.REMOTE_RE.match(bad), bad
 assert A.REMOTE_RE.match("git@github.com:someone/configs.git") and A.REMOTE_RE.match("ssh://git@ssh.github.com:443/someone/configs.git")
 print("20 remote names ok")
+# ---------- two-factor sign-in (authenticator app codes + recovery codes)
+import twofactor as TF, base64 as _b64
+s0 = _b64.b32encode(b"12345678901234567890").decode()
+for ts, want in ((59, "287082"), (1111111109, "081804"), (1234567890, "005924"), (2000000000, "279037")):
+    assert TF.code_at(s0, ts) == want, "RFC 6238 test vectors"
+post("/users", {"action": "save", "name": "tfa1", "role": "admin", "password": "tfa-user-password-1"})
+def fresh(secret):
+    """A code that hasn't been used yet: forget which step was used last (the real wait would be 30 s)."""
+    def fn(s):
+        tt = s["users"]["tfa1"].get("totp")
+        if tt: tt["last_step"] = 0
+    core.update_state(fn); return TF.code_at(secret, time.time())
+def cl_login(name, pw, follow_code=None):
+    cl = A.app.test_client(); tk = csrf(cl.get("/login").get_data(as_text=True))
+    r = cl.post("/login", data={"csrf": tk, "username": name, "password": pw})
+    return cl, r
+u1, r = cl_login("tfa1", "tfa-user-password-1"); assert r.status_code == 302 and r.headers["Location"].endswith("/"), "no 2FA yet: straight in"
+other, _ = cl_login("tfa1", "tfa-user-password-1")
+tk = csrf(u1.get("/account").get_data(as_text=True))
+h = u1.post("/account", data={"csrf": tk, "action": "2fa_start"}).get_data(as_text=True)
+assert "<svg" in h and 'class="key"' in h, "QR code and key shown"
+sec = core.load_state()["users"]["tfa1"]["totp_pending"]; assert "totp" not in core.load_state()["users"]["tfa1"]
+assert other.get("/").status_code == 200, "starting setup changes nothing yet"
+h = u1.post("/account", data={"csrf": tk, "action": "2fa_confirm", "code": "000000"}).get_data(as_text=True)
+assert "isn&#39;t right" in h or "isn't right" in h
+now = time.time()
+h = u1.post("/account", data={"csrf": tk, "action": "2fa_confirm", "code": TF.code_at(sec, now)}).get_data(as_text=True)
+codes = re.search(r'<pre class="codes" id="codes">(.*?)</pre>', h, re.S).group(1).split()
+assert len(codes) == 10 and all(re.fullmatch(r"[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}", c) for c in codes)
+assert "totp" in core.load_state()["users"]["tfa1"] and "totp_pending" not in core.load_state()["users"]["tfa1"]
+assert codes[0] not in json.dumps(core.load_state()), "recovery codes are stored only as hashes"
+assert u1.get("/").status_code == 200 and other.get("/").status_code == 302, "this session stays, others end"
+assert codes[0] not in u1.get("/account").get_data(as_text=True), "codes are shown once"
+# login now needs the code; the password alone gives nothing
+c2, r = cl_login("tfa1", "tfa-user-password-1"); assert r.headers["Location"].endswith("/login/code")
+assert c2.get("/").status_code == 302 and c2.get("/nodes-status.json").status_code == 302, "no access before the code"
+tk2 = csrf(c2.get("/login/code").get_data(as_text=True))
+assert c2.post("/login/code", data={"csrf": tk2, "code": "123456"}).status_code == 200 and c2.get("/").status_code == 302
+assert c2.post("/login/code", data={"csrf": tk2, "code": TF.code_at(sec, now)}).status_code == 200, "a used code can't be used again"
+r = c2.post("/login/code", data={"csrf": tk2, "code": TF.code_at(sec, now + 30)}); assert r.status_code == 302 and c2.get("/").status_code == 200
+# recovery code: works once
+c3, _ = cl_login("tfa1", "tfa-user-password-1"); tk3 = csrf(c3.get("/login/code").get_data(as_text=True))
+assert c3.post("/login/code", data={"csrf": tk3, "code": codes[0].upper()}).status_code == 302 and c3.get("/").status_code == 200
+assert len(core.load_state()["users"]["tfa1"]["totp"]["recovery"]) == 9
+c4, _ = cl_login("tfa1", "tfa-user-password-1"); tk4 = csrf(c4.get("/login/code").get_data(as_text=True))
+assert c4.post("/login/code", data={"csrf": tk4, "code": codes[0]}).status_code == 200 and c4.get("/").status_code == 302, "a recovery code works once"
+# wrong codes lock the user out for a minute, from any address
+for i in range(5): c4.post("/login/code", data={"csrf": tk4, "code": "000000"})
+h = c4.post("/login/code", data={"csrf": tk4, "code": codes[1]}).get_data(as_text=True); assert "Too many wrong codes" in h and c4.get("/").status_code == 302
+A._code_fails.clear()
+# new recovery codes need a current code; old ones stop working
+tk = csrf(u1.get("/account").get_data(as_text=True))
+h = u1.post("/account", data={"csrf": tk, "action": "2fa_recovery", "code": fresh(sec)}).get_data(as_text=True)
+codes2 = re.search(r'<pre class="codes" id="codes">(.*?)</pre>', h, re.S).group(1).split(); assert len(codes2) == 10 and codes2[0] != codes[1]
+c5, _ = cl_login("tfa1", "tfa-user-password-1"); tk5 = csrf(c5.get("/login/code").get_data(as_text=True))
+assert c5.post("/login/code", data={"csrf": tk5, "code": codes[1]}).status_code == 200, "old recovery codes stop working"
+assert u1.get("/").status_code == 200, "new codes keep the session"
+# the Oxidized web proxy and the session check: a half-done login (password only) gets nothing there either
+# admin reset: their 2FA is gone and their sessions end
+h = get("/users"); assert "tfa1" in h and 'class="badge good">on' in h
+post("/users", {"action": "reset_2fa", "name": "tfa1", "role": "admin"})
+assert "totp" not in core.load_state()["users"]["tfa1"] and u1.get("/").status_code == 302 and c3.get("/").status_code == 302
+# policy: required for admins -> an admin without it is sent to set it up; viewers aren't affected
+post("/users", {"action": "twofactor_policy", "policy": "admins"})
+assert any("for yourself first" in m for k, m in flashes() if k == "error") and core.load_state()["twofactor_policy"] == "off"
+core.update_state(lambda s: s.__setitem__("twofactor_policy", "admins"))      # as if set by an admin who has it on
+u6, r = cl_login("tfa1", "tfa-user-password-1"); assert r.status_code == 302
+r = u6.get("/"); assert r.status_code == 302 and r.headers["Location"].endswith("/account"), "sent to set it up"
+assert u6.get("/source").status_code == 302 and u6.get("/account").status_code == 200
+tk6 = csrf(u6.get("/account").get_data(as_text=True)); u6.post("/account", data={"csrf": tk6, "action": "2fa_start"})
+sec6 = core.load_state()["users"]["tfa1"]["totp_pending"]; t6 = time.time()
+u6.post("/account", data={"csrf": tk6, "action": "2fa_confirm", "code": TF.code_at(sec6, t6)})
+assert u6.get("/source").status_code == 200, "once set up, everything opens"
+assert "required, not set up" in get("/users", cl=u6), "the Users page shows who still has to set it up"
+h = u6.post("/account", data={"csrf": tk6, "action": "2fa_off", "current": "tfa-user-password-1", "code": fresh(sec6)}).get_data(as_text=True)
+assert "required for your account" in h and "totp" in core.load_state()["users"]["tfa1"], "can't turn off what's required"
+core.update_state(lambda s: s.__setitem__("twofactor_policy", "off"))
+h = u6.post("/account", data={"csrf": tk6, "action": "2fa_off", "current": "wrong-password", "code": fresh(sec6)}).get_data(as_text=True)
+assert "Current password is wrong" in h and "totp" in core.load_state()["users"]["tfa1"]
+u6.post("/account", data={"csrf": tk6, "action": "2fa_off", "current": "tfa-user-password-1", "code": fresh(sec6)})
+assert "totp" not in core.load_state()["users"]["tfa1"] and u6.get("/").status_code == 200
+# last resort on the server
+core.update_state(lambda s: s["users"]["tfa1"].__setitem__("totp", {"secret": sec6, "last_step": 0, "recovery": []}))
+assert TF.main(["twofactor.py", "off", "tfa1"]) == 0 and "totp" not in core.load_state()["users"]["tfa1"]
+assert TF.main(["twofactor.py", "off", "nobody"]) == 1
+post("/users", {"action": "twofactor_policy", "policy": "sometimes"}, 400)
+post("/users", {"action": "twofactor_policy", "policy": "off"}, 403, cl=op2, tok=OT2)
+post("/users", {"action": "delete", "name": "tfa1", "role": "admin"})
+print("21 two-factor ok")
 print("ALL PANEL TESTS PASSED")

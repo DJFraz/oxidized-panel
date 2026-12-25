@@ -68,6 +68,12 @@ button[disabled] { opacity: .5; cursor: not-allowed; }
 .good-text { color: var(--good); font-weight: 600; }
 .bad-text { color: var(--bad); font-weight: 600; }
 .nowrap { white-space: nowrap; }
+.qr { margin: 10px 0; }
+.qr svg { width: 210px; height: auto; background: #fff; border-radius: 6px; padding: 4px; }
+code.key { user-select: all; letter-spacing: .04em; }
+pre.codes { font-size: 15px; line-height: 1.6; columns: 2; max-width: 360px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 6px; }
+ol.steps > li { margin-bottom: 14px; }
+.link-button { background: none; border: 0; color: var(--muted); padding: 0; text-decoration: underline; cursor: pointer; }
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 4px 24px; }
 .settings-grid .setting .help { margin-top: 2px; }
 .ssh-opts .checks { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin: 6px 0; }
