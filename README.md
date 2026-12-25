@@ -29,7 +29,8 @@ devices and documentation addresses.
 * Every config change across all devices on one page, each linked to its diff
 * Search the latest config of every device for text or a regular expression
 * Compare the configs of two different devices side by side
-* Step-by-step instructions for restoring a saved config to a device (RouterOS, EdgeOS)
+* Step-by-step instructions for restoring a saved config to a device (RouterOS, EdgeOS and UFiber OLT,
+  EdgeSwitch, airOS, and general steps for any other model)
 
 **Devices and credentials**
 * Devices from LibreNMS, typed into the panel, or from Oxidized's own source (CSV, SQL, HTTP)
@@ -85,7 +86,7 @@ devices and documentation addresses.
 | **Notifications** | admin | Email, Telegram, chat webhook and Uptime Kuma when a backup starts failing, works again, or a config changes (optionally with the diff) |
 | **GitHub** | admin | Push the history to GitHub/GitLab/Gitea: by the panel (with file extensions) or by Oxidized's own hook |
 | **Oxidized web** | operator+ | Oxidized's own web pages, served by the panel behind its login |
-| **Help** | all | How to restore a saved config to a device (RouterOS, EdgeOS) |
+| **Help** | all | How to restore a saved config to a device (RouterOS, EdgeOS, EdgeSwitch, airOS, others) |
 | **Settings** | admin | Interval, threads, timeout, retries, hide secrets, strict SSH, connection methods (SSH, telnet…), session logging, debug |
 | **Raw config** | admin | Edit the Oxidized config file directly (checked as YAML before saving) |
 | **Service** | admin | Container state, restart, logs, crash report, repository stats, restore an earlier config |

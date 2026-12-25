@@ -732,12 +732,16 @@ def help_restore():
 
 
 def device_kind(name, model=None):
-    """"routeros", "edgeos" or None, and the file extension used for downloads (same as on GitHub)."""
+    """The restore guide for a device ("routeros", "edgeos", "edgeswitch", "airos", or "other") and the file
+    extension used for downloads (same as on GitHub)."""
     cfg, _ = core.load_config()
     models = {n.get("hostname"): n.get("os") for n in core.cached_source() or []}
     m = (model or models.get(name) or (cfg or {}).get("model") or "").lower()
     ext = ghsync.ext_for_model(m, *ghsync.ext_table()) or ".txt"
-    return (m if m in ("routeros", "edgeos") else None), ext
+    return (m if m in RESTORE_GUIDES else "other"), ext
+
+
+RESTORE_GUIDES = ("routeros", "edgeos", "edgeswitch", "airos")
 
 
 @app.route("/search")

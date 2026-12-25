@@ -1,8 +1,12 @@
-{# Restore instructions. restore_help(kind, name, ip, file): kind "routeros", "edgeos" or none (both, as tabs). #}
+{# Restore instructions. restore_help(kind, name, ip, file): kind "routeros", "edgeos", "edgeswitch", "airos",
+   "other" (general steps), or none (all of them, as tabs: the Help page). #}
 {% macro restore_help(kind=none, name=none, ip=none, file=none) %}
 {% set ip = ip or '<router-ip>' %}
 {% set rfile = (file if kind == 'routeros' and file else 'restore.rsc') %}
 {% set efile = (file if kind == 'edgeos' and file else 'restore.txt') %}
+{% set sfile = (file if kind == 'edgeswitch' and file else 'restore.txt') %}
+{% set afile = (file if kind == 'airos' and file else 'system.cfg') %}
+{% set ofile = (file if kind == 'other' and file else 'the version you want') %}
 <div class="restore">
 
 <div class="card warn-card">
@@ -13,6 +17,8 @@
       logins or tunnels won't come up.</li>
     <li><b>Same hardware and firmware.</b> Interface names and options depend on the model and version. A RouterOS 7
       export won't load on RouterOS 6.</li>
+    <li><b>Check what will change first.</b> The <b>Compare</b> page and a device's history show the difference between
+      the version you're restoring and the current one.</li>
     <li><b>Have a way back in</b> that doesn't depend on the config you're changing: a console cable, MAC-Winbox on
       the local network, or someone on site.</li>
   </ul>
@@ -21,11 +27,14 @@
 {% if not kind %}
 <div class="seg tabs" role="tablist">
   <a href="#" class="on" data-tab="routeros" onclick="return restoreTab(this)">MikroTik RouterOS (.rsc)</a>
-  <a href="#" data-tab="edgeos" onclick="return restoreTab(this)">Ubiquiti EdgeOS (.txt)</a>
+  <a href="#" data-tab="edgeos" onclick="return restoreTab(this)">EdgeOS / UFiber OLT</a>
+  <a href="#" data-tab="edgeswitch" onclick="return restoreTab(this)">EdgeSwitch</a>
+  <a href="#" data-tab="airos" onclick="return restoreTab(this)">airMAX (airOS)</a>
+  <a href="#" data-tab="other" onclick="return restoreTab(this)">Other devices</a>
 </div>
 {% endif %}
 
-{% if kind != 'edgeos' %}
+{% if not kind or kind == 'routeros' %}
 <section class="tab" data-tab="routeros">
   <h2>MikroTik RouterOS</h2>
   <p class="muted">The file is the output of <code>/export</code>: a script of commands. Lines starting with
@@ -73,7 +82,7 @@
 </section>
 {% endif %}
 
-{% if kind != 'routeros' %}
+{% if not kind or kind == 'edgeos' %}
 <section class="tab" data-tab="edgeos" {{ 'hidden' if not kind }}>
   <h2>Ubiquiti EdgeOS (EdgeRouter)</h2>
   <p class="muted">The file is the configuration tree, the same content as <code>/config/config.boot</code>. The
@@ -109,6 +118,109 @@ exit</pre>
     <li>Take a native backup as well: <b>System → Back Up Config</b> in the web interface.</li>
     <li>Click <b>Back up now</b> in the panel.</li>
   </ul>
+
+  <div class="card"><b>UFiber OLTs</b> use this guide too (they run EdgeOS). The backup is the OLT's own
+    configuration; ONU profiles and per-ONU settings are kept separately by the OLT and may not be in it. Export those
+    from the OLT's web interface as well and keep that file with this one. Restore on the same OLT model and firmware,
+    then check the ONU list.</div>
+</section>
+{% endif %}
+
+{% if not kind or kind == 'edgeswitch' %}
+<section class="tab" data-tab="edgeswitch" {{ 'hidden' if not kind }}>
+  <h2>Ubiquiti EdgeSwitch</h2>
+  <p class="muted">The file is the output of <code>show running-config</code>: the commands that build the config.
+    Lines starting with <code>!</code> are comments. Changes you paste aren't kept until you save them, so a reboot
+    without saving undoes them.</p>
+
+  <h3>Option A: paste it in (the switch keeps running)</h3>
+  <ol>
+    <li>Download the version you want{% if name %} (<code>{{ sfile }}</code>){% endif %} and put back any secrets that
+      were removed (look for <code>password</code> lines).</li>
+    <li>Connect by console or SSH to {{ ip }} and enter config mode:
+      <pre class="cmd">enable
+configure</pre></li>
+    <li>Paste the sections you need, or the whole file. Lines that match what's already set change nothing. Watch for
+      errors as it runs.</li>
+    <li>Check it: <code>show running-config</code>, and that you can still reach the switch. If something is wrong,
+      <code>reload</code> <b>without saving</b> brings back the saved config.</li>
+    <li>Keep it:
+      <pre class="cmd">exit
+write memory</pre></li>
+  </ol>
+
+  <h3>Option B: replace the whole config (new or replacement switch)</h3>
+  <ol>
+    <li>Put the file on a TFTP or SCP server the switch can reach.</li>
+    <li>On the switch:
+      <pre class="cmd">enable
+copy tftp://&lt;server-ip&gt;/{{ sfile }} nvram:startup-config
+reload</pre>
+      <span class="muted">With SCP: <code>copy scp://user@&lt;server-ip&gt;/path/{{ sfile }} nvram:startup-config</code>.</span></li>
+    <li>The switch starts with that config. Do this from the console: if the management address or VLAN differs,
+      the network connection drops.</li>
+  </ol>
+
+  <h3>Afterwards</h3>
+  <ul>
+    <li>Set the passwords again, including the backup user's, then <code>write memory</code>.</li>
+    <li>Click <b>Back up now</b> in the panel.</li>
+  </ul>
+</section>
+{% endif %}
+
+{% if not kind or kind == 'airos' %}
+<section class="tab" data-tab="airos" {{ 'hidden' if not kind }}>
+  <h2>Ubiquiti airMAX (airOS)</h2>
+  <p class="muted">The file is the radio's <code>system.cfg</code>: one <code>setting=value</code> per line. It's the
+    whole configuration, so it replaces everything at once.</p>
+
+  <h3>From the web interface (easiest)</h3>
+  <ol>
+    <li>Download the version you want and save it as <code>{{ afile }}</code>. Put back any secrets that were removed
+      (lines with <code>password</code>, <code>psk</code> or <code>secret</code>): the wireless key matters most, or
+      the link won't come up.</li>
+    <li>On the radio{% if name %} ({{ ip }}){% endif %}: <b>System</b> → <b>Upload configuration</b>, choose the file,
+      then <b>Apply</b>. The radio reboots.</li>
+  </ol>
+
+  <h3>From the command line</h3>
+  <pre class="cmd">scp -O "{{ afile }}" ubnt@{{ ip }}:/tmp/system.cfg
+ssh ubnt@{{ ip }}
+cfgmtd -w -p /etc/      # writes /tmp/system.cfg to flash
+reboot</pre>
+
+  <h3>Careful with radios</h3>
+  <ul>
+    <li>Restoring another radio's file (e.g. an AP's file on a station) changes its role, SSID and address. Check
+      the device name in the file first.</li>
+    <li>If you reach the radio over its own wireless link, a mistake can cut you off: have someone on site, or work
+      from the wired side.</li>
+    <li>Click <b>Back up now</b> in the panel afterwards.</li>
+  </ul>
+</section>
+{% endif %}
+
+{% if not kind or kind == 'other' %}
+<section class="tab" data-tab="other" {{ 'hidden' if not kind }}>
+  <h2>Other devices</h2>
+  <p class="muted">Oxidized saves each model's configuration the way that model shows it, usually as the commands
+    that would build it (Cisco-style <code>show running-config</code>, Juniper <code>show configuration</code>, …).
+    These steps work for most of them.</p>
+  <ol>
+    <li><b>Find out how the device takes a config back.</b> Most accept the same commands pasted in config mode; many
+      can also load a whole file from TFTP or SCP as their startup config. The vendor's guide for "restore
+      configuration" has the exact commands.</li>
+    <li><b>Prepare the file.</b> Download {{ ofile }}, remove anything the backup added at the top (version or
+      inventory lines, usually marked as comments), and put back secrets that were removed.</li>
+    <li><b>Use the device's safety net.</b> Many have one: Juniper and VyOS <code>commit confirmed</code>, Cisco
+      <code>configure replace … time</code>, or simply not saving until you've checked (a reboot then undoes it). Have
+      console or on-site access when changing management addresses or VLANs.</li>
+    <li><b>Put back only what you need</b> on a working device: copy that section from the file and paste it. Load
+      the whole file on a replacement or wiped device.</li>
+    <li><b>Check and save</b>: compare the running config with the file, test logins (including the backup user),
+      save on the device, and click <b>Back up now</b> in the panel.</li>
+  </ol>
 </section>
 {% endif %}
 

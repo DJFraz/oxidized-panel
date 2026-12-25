@@ -127,7 +127,8 @@
   <div class="dlg">
     <header>
       <div><h2>Restore {{ name }}</h2>
-        <p class="muted">{{ 'MikroTik RouterOS' if kind == 'routeros' else ('Ubiquiti EdgeOS' if kind == 'edgeos' else 'Pick the device type below') }}
+        <p class="muted">{{ {'routeros': 'MikroTik RouterOS', 'edgeos': 'Ubiquiti EdgeOS / UFiber OLT', 'edgeswitch': 'Ubiquiti EdgeSwitch',
+                             'airos': 'Ubiquiti airMAX (airOS)'}.get(kind, 'General steps for this device type') }}
           · <a href="{{ url_for('help_restore') }}">open as a page</a></p></div>
       <button type="button" class="icon" onclick="this.closest('dialog').close()" title="Close">✕</button>
     </header>

@@ -509,7 +509,7 @@ class Bal(HTMLParser):
         if not s.stack or s.stack[-1] != tag: s.err.append((tag, list(s.stack[-3:])))
         if tag in s.stack:
             while s.stack and s.stack.pop() != tag: pass
-h = get("/help/restore", cl=vw); assert "MikroTik RouterOS (.rsc)" in h and "Ubiquiti EdgeOS (.txt)" in h and "commit-confirm 10" in h
+h = get("/help/restore", cl=vw); assert "MikroTik RouterOS (.rsc)" in h and "EdgeOS / UFiber OLT" in h and "commit-confirm 10" in h
 assert "run-after-reset=restore.rsc" in h and "&lt;router-ip&gt;" in h and "Restoring configs" in h
 b = Bal(); b.feed(h); assert not b.err and not b.stack, (b.err[:3], b.stack)
 h = get("/node/default/10.20.0.1", cl=vw)
@@ -857,4 +857,16 @@ m = core.load_config()[0]["models"]["ios"]; assert "input" not in m and "vars" n
 post("/credentials", {"action": "delete", "kind": "models", "name": "ios"})
 core.write_config_text(before)
 print("16 more settings in the GUI ok")
+# ---------- restore guides: the Help page has every guide; a device page only its own
+h = get("/help/restore")
+for tab in ("routeros", "edgeos", "edgeswitch", "airos", "other"): assert f'data-tab="{tab}"' in h, tab
+assert "UFiber OLTs" in h and "nvram:startup-config" in h and "cfgmtd -w -p /etc/" in h
+assert A.device_kind("x", "EdgeSwitch")[0] == "edgeswitch" and A.device_kind("x", "airos")[0] == "airos"
+assert A.device_kind("x", "ios")[0] == "other" and A.device_kind("x", "routeros")[0] == "routeros"
+with A.app.test_request_context():
+    from flask import render_template_string
+    one = render_template_string('{% from "_restore.html" import restore_help %}{{ restore_help("edgeswitch", "sw1", "192.0.2.9", "sw1-abc.txt") }}')
+assert 'data-tab="edgeswitch"' in one and 'data-tab="routeros"' not in one and 'data-tab="airos"' not in one
+assert "192.0.2.9" in one and "sw1-abc.txt" in one and "class=\"seg tabs\"" not in one
+print("17 restore guides ok")
 print("ALL PANEL TESTS PASSED")
