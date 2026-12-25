@@ -77,8 +77,21 @@ ol.steps > li { margin-bottom: 14px; }
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 4px 24px; }
 .settings-grid .setting .help { margin-top: 2px; }
 .ssh-opts .checks { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin: 6px 0; }
-.entry-head { margin: 14px 0 6px; font-size: 13px; }
-form.entry-form.editing { outline: 2px solid var(--accent); outline-offset: 6px; border-radius: 6px; }
+[hidden] { display: none !important; }
+.card > h3:first-child { margin-top: 0; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 16px; align-items: start; }
+.form-grid .field > label:not(.check) { margin-bottom: 4px; }
+label.check.sub { display: flex; font-size: 13px; margin: 0 0 4px; color: var(--muted); }
+.form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.form-actions label.check { margin: 0; }
+.form-grid .field.wide { grid-column: span 2; }
+.form-grid .field.wide input { max-width: calc(50% - 8px); }
+@media (max-width: 700px) { .form-grid .field.wide { grid-column: auto; } .form-grid .field.wide input { max-width: none; } }
+.entry-add { margin-top: 12px; }
+.entry-form { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.entry-form details.legacy-ssh { margin-top: 6px; }
+.entry-head { margin: 0 0 10px; font-size: 14px; }
+form.entry-form.editing { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 dialog.modal details.more { padding: 10px 0 6px; border-top: 1px solid var(--line); }
 dialog.modal details.more > summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
 .suggest { position: absolute; z-index: 50; background: var(--card); border: 1px solid var(--line); border-radius: 8px;

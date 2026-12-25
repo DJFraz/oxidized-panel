@@ -3,6 +3,8 @@
 ## Unreleased (1.1.0)
 
 Fixes:
+- Credentials page tidied: add forms open from an "+ Add" button, each option sits under the field it belongs to, and
+  Cancel shows only while editing.
 - Copy buttons (deploy key, recovery codes) work on plain http:// addresses too; before, only over HTTPS.
 - Device names and groups can no longer point outside Oxidized's folder (e.g. `..` or `a/b`): refused where they're
   typed (Extra devices, bulk edit, group rules, device page, Devices editor), and never passed on to Oxidized
