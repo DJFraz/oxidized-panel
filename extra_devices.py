@@ -9,12 +9,12 @@ import io
 import ipaddress
 import re
 
-from flask import flash, jsonify, redirect, render_template, request, session, url_for
+from flask import flash, jsonify, redirect, render_template, request, url_for
 
 import core
 import oxmodels
 
-NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")   # starts with a letter or digit: never "." or ".."
 HOST_RE = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*$")
 
 
@@ -32,7 +32,7 @@ def check(d, st, orig=None, pending=()):
     errs = []
     name, ip, model, group = d.get("hostname", ""), d.get("ip", ""), d.get("model", ""), d.get("group", "")
     if not NAME_RE.match(name):
-        errs.append(("hostname", "Name: letters, digits, '-', '_' and '.' only (no spaces)."))
+        errs.append(("hostname", "Name: letters, digits, '-', '_' and '.' only (no spaces), starting with a letter or digit."))
     if ip and not valid_address(ip):
         errs.append(("ip", "Address: an IP address or a host name."))
     if not model:
@@ -40,7 +40,7 @@ def check(d, st, orig=None, pending=()):
     elif not oxmodels.is_known(model):
         errs.append(("model", f"Oxidized has no model called '{model}'."))
     if group and not NAME_RE.match(group):
-        errs.append(("group", "Group: letters, digits, '-', '_' and '.' only."))
+        errs.append(("group", "Group: letters, digits, '-', '_' and '.' only, starting with a letter or digit."))
     others = [e for e in st["extra_devices"] if e["hostname"].lower() != (orig or "").lower()] + list(pending)
     served = [n for n in core.cached_source() or [] if n.get("_key", n.get("hostname", "")).lower() != (orig or "").lower()
               and n.get("_key", "").lower() not in {e["hostname"].lower() for e in st["extra_devices"]}]
@@ -144,14 +144,17 @@ def parse_csv(text, st):
 def register(app, require, log, refresh_tags, model_items):
     """Add the extra-devices pages to the app (called from app.py, which has the login checks)."""
 
-    @app.route("/extra-devices", endpoint="extra_devices")
-    @require("admin")
-    def page():
+    def render(preview=None):
         st = core.load_state()
         groups = sorted({n.get("group") or "" for n in core.cached_source() or []} - {""})
         return render_template("extra_devices.html", rows=_rows(st), model_items=model_items(),
                                group_items=[[g, ""] for g in groups], tag_items=core.tag_items(),
-                               preview=session.pop("extra_preview", None), open_add=request.args.get("add") == "1")
+                               preview=preview, open_add=request.args.get("add") == "1")
+
+    @app.route("/extra-devices", endpoint="extra_devices")
+    @require("admin")
+    def page():
+        return render()
 
 
     @app.post("/extra-devices/save", endpoint="extra_save")
@@ -242,14 +245,17 @@ def register(app, require, log, refresh_tags, model_items):
     def import_csv():
         f = request.files.get("csvfile")
         text = (f.read(1_000_000).decode("utf-8-sig", "replace") if f and f.filename else request.form.get("csvtext", ""))
+        if len(text) > 1_000_000 or text.count("\n") > 5000:
+            flash("That's too long to import at once: up to 5,000 lines.", "error")
+            return redirect(url_for("extra_devices"))
         st = core.load_state()
         rows = parse_csv(text, st)
         if not rows:
             flash("Nothing to import: paste lines of name,address,model,group or pick a CSV file.", "error")
             return redirect(url_for("extra_devices"))
         if request.form.get("action") != "import":
-            session["extra_preview"] = {"text": text[:200_000], "rows": rows}
-            return redirect(url_for("extra_devices") + "#import")
+            # shown straight away, not kept: the session is a browser cookie, too small for a long list
+            return render(preview={"text": text, "rows": rows})
         good = [r["device"] for r in rows if not r["errors"]]
         if good:
             core.update_state(lambda s: s["extra_devices"].extend(good))

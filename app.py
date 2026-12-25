@@ -60,7 +60,8 @@ app.secret_key = bootstrap()
 BEHIND_PROXY = os.environ.get("PANEL_BEHIND_PROXY") == "1"   # set when Caddy is the only way in
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
                   SESSION_COOKIE_SECURE=BEHIND_PROXY,      # Caddy serves HTTPS only
-                  PERMANENT_SESSION_LIFETIME=datetime.timedelta(hours=12))
+                  PERMANENT_SESSION_LIFETIME=datetime.timedelta(hours=12),
+                  MAX_CONTENT_LENGTH=4 * 1024 * 1024)     # nothing the panel takes is bigger (CSV import: 1 MB)
 if BEHIND_PROXY:
     # Trust Caddy's X-Forwarded-For/-Proto/-Host: real client IPs in the audit log, https:// links, no :8640.
     # Only safe when the panel's own ports aren't published, so nothing but Caddy can send these headers.
@@ -449,11 +450,13 @@ def devices_settings():
             if len(names) != 1:
                 raise ValueError("A name can only be set for one device at a time.")
             new = values["name"]
-            if new and core.safe_name(new) != new:
-                raise ValueError('Names can\'t contain / \\ : * ? " < > | or start or end with a space or dot.')
+            if new and core.bad_file_name(new):
+                raise ValueError("A name " + core.bad_file_name(new) + ".")
             taken = {n.get("hostname", "").lower(): n.get("_key") for n in core.cached_source() or []}
             if new and new.lower() in taken and taken[new.lower()] != keys[names[0]]:
                 raise ValueError(f"Another device is already called {new}.")
+        if "group" in changed and core.bad_file_name(values["group"]):
+            raise ValueError("A group " + core.bad_file_name(values["group"]) + ".")
         if values.get("ssh_port"):
             port = int(values["ssh_port"]) if values["ssh_port"].isdigit() else 0
             if not 1 <= port <= 65535:
@@ -557,9 +560,11 @@ def node_settings(name):
         try:
             port = int_field("ssh_port", lo=1, hi=65535)
             legacy = _legacy_ssh_form(prefilled=True)
+            if core.bad_file_name(request.form.get("group", "").strip()):
+                raise ValueError("A group " + core.bad_file_name(request.form.get("group", "").strip()) + ".")
             if new_name:
-                if core.safe_name(new_name) != new_name:
-                    raise ValueError('Names can\'t contain / \\ : * ? " < > | or start or end with a space or dot.')
+                if core.bad_file_name(new_name):
+                    raise ValueError("A name " + core.bad_file_name(new_name) + ".")
                 taken = {n.get("hostname", "").lower(): n.get("_key") for n in core.cached_source() or []}
                 if new_name.lower() in taken and taken[new_name.lower()] != key:
                     raise ValueError(f"Another device is already called {new_name}.")
@@ -965,7 +970,7 @@ def source():
                 if not parts:
                     continue
                 try:
-                    if len(parts) != 3 or parts[0] not in core.GROUP_RULE_FIELDS:
+                    if len(parts) != 3 or parts[0] not in core.GROUP_RULE_FIELDS or core.bad_file_name(parts[2]):
                         raise ValueError
                     re.compile(parts[1])
                     rules.append({"field": parts[0], "regex": parts[1], "group": parts[2]})
@@ -988,7 +993,9 @@ def source():
                 parts = line.split()
                 if not parts:
                     continue
-                if len(parts) < 2 or len(parts) > 4 or not all(NAME_RE.match(p) for p in parts):
+                if len(parts) < 2 or len(parts) > 4 or not all(NAME_RE.match(p) for p in parts) or \
+                        not extra_devices.NAME_RE.match(parts[0]) or \
+                        (len(parts) > 2 and not extra_devices.NAME_RE.match(parts[2])):
                     bad.append(line)
                     continue
                 e = {"hostname": parts[0], "model": parts[1]}
@@ -1460,7 +1467,7 @@ def raw():
         text = core.read_config_text()
         try:
             text, hidden = rawmask.mask(text, app.secret_key)
-        except yaml.YAMLError:
+        except (yaml.YAMLError, rawmask.TooComplex):
             flash("The config isn't valid YAML, so its passwords can't be hidden here. Fix it on the server, or "
                   "restore the previous version from the Service page.", "error")
             text = "# The config isn't valid YAML and is not shown, to keep its passwords off the screen.\n"

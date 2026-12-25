@@ -36,7 +36,7 @@
   </tbody>
 </table>
 
-<details class="card" id="import" {{ 'open' if preview }}>
+<details class="card" id="import" {{ 'open' if preview }}>{% if preview %}<script>addEventListener('load', () => document.getElementById('import').scrollIntoView());</script>{% endif %}
   <summary><b>Import CSV</b> <span class="muted">add many devices at once</span></summary>
   <p class="muted">One device per line: <code>name,address,model,group</code>. Address and group may be empty (the
     address is then the name; the group is <code>default</code>). A first line <code>name,address,model,group</code>

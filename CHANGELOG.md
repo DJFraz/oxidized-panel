@@ -3,6 +3,10 @@
 ## Unreleased (1.1.0)
 
 Fixes:
+- Device names and groups can no longer point outside Oxidized's folder (e.g. `..` or `a/b`): refused where they're
+  typed (Extra devices, bulk edit, group rules, device page, Devices editor), and never passed on to Oxidized
+  whatever their source. Groups set on the device page weren't checked before.
+- The panel image has an up-to-date pip (the base image's older one has known issues).
 - Run commands: presets keep the account (backup or command), and the page shows which account and user a run
   logs in as; a warning when commands look like changes but the read-only account is selected (#6).
 - Changes page: list and remove backup files left behind by renamed or removed devices; removal is a commit, so

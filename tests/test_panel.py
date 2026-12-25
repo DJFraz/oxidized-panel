@@ -758,13 +758,18 @@ r = c.post("/extra-devices/test", data={"csrf": T, "hostname": "t1", "ip": "127.
 assert not r["ok"] and "Authentication" in r["message"], r
 # CSV: preview first, then only the good lines are added
 csvtext = "name,address,model,group\ncsv-1,10.77.1.1,routeros,switches\ncsv-2,,edgeos,\nbad one,10.77.1.3,routeros,\ncsv-1,10.77.1.4,routeros,\ncsv-5,10.77.1.5,nosuch,"
-post("/extra-devices/import", {"csvtext": csvtext, "action": "preview"})
-h = get("/extra-devices"); assert "Preview: 2 to add, 3 with errors" in h and "Add 2 device(s)" in h, h[h.find("Preview"):][:300]
+h = post("/extra-devices/import", {"csvtext": csvtext, "action": "preview"}, 200).get_data(as_text=True)
+assert "Preview: 2 to add, 3 with errors" in h and "Add 2 device(s)" in h, h[h.find("Preview"):][:300]
 assert "csv-1" not in [e["hostname"] for e in core.load_state()["extra_devices"]], "preview adds nothing"
 post("/extra-devices/import", {"csvtext": csvtext, "action": "import"})
 names = [e["hostname"] for e in core.load_state()["extra_devices"]]
 assert names.count("csv-1") == 1 and "csv-2" in names and "csv-5" not in names and "bad one" not in names
 assert any("Added 2 device(s). 3 line(s)" in m for _, m in fl_after())
+big = "\n".join(f"bulk-{i},10.88.{i // 250}.{i % 250 + 1},routeros,bulk" for i in range(400))
+h = post("/extra-devices/import", {"csvtext": big, "action": "preview"}, 200).get_data(as_text=True)
+assert "Preview: 400 to add, 0 with errors" in h and len(c.get_cookie("session").value) < 3000, "preview not kept in the cookie"
+assert "bulk-0" not in [e["hostname"] for e in core.load_state()["extra_devices"]]
+r = c.post("/extra-devices/import", data={"csrf": T, "csvtext": "x" * (5 * 1024 * 1024)}); assert r.status_code == 413, r.status_code
 # the text bulk edit on Source & filters keeps an address without a group as an address
 h = get("/source"); txt = h[h.find('name="extra_devices"'):]; txt = txt[txt.find(">") + 1:txt.find("</textarea>")]
 assert "old-sw routeros default 10.77.0.1" in txt, txt
@@ -869,4 +874,27 @@ with A.app.test_request_context():
 assert 'data-tab="edgeswitch"' in one and 'data-tab="routeros"' not in one and 'data-tab="airos"' not in one
 assert "192.0.2.9" in one and "sw1-abc.txt" in one and "class=\"seg tabs\"" not in one
 print("17 restore guides ok")
+# ---------- hardening: names and groups never leave Oxidized's folder; hidden values can't be moved to show them
+import rawmask
+for bad in ("..", ".", "-x", "../etc", "a/b", ".hidden"):
+    post("/extra-devices/save", {"hostname": bad, "model": "routeros"}); assert any(k == "error" for k, _ in flashes()), bad
+    post("/extra-devices/save", {"hostname": "okname", "model": "routeros", "group": bad}); assert any(k == "error" for k, _ in flashes()), bad
+assert "okname" not in [e["hostname"] for e in core.load_state()["extra_devices"]]
+post("/node-settings/10.20.0.1", {"group": "../../tmp"}); assert any("A group can" in m for k, m in flashes() if k == "error")
+post("/devices/settings", {"names": ["10.20.0.1"], "changed": ["group"], "group": ".."}); assert any("A group can" in m for k, m in flashes() if k == "error")
+core.update_state(lambda s: s["overrides"].setdefault("10.20.0.1", {}).update({"group": "../../evil"}))   # e.g. an older install
+core.update_state(lambda s: s["extra_devices"].append({"hostname": "..", "model": "routeros"}))
+rows = core.compute_nodes(core.load_state(), core.load_config()[0])
+assert all(".." not in r["node"]["group"].split("/") and "/" not in r["node"]["group"] for r in rows), [r["node"]["group"] for r in rows]
+dd = [r for r in rows if r["node"].get("_key") == ".."]; assert dd and dd[0]["excluded"], "a device whose name can't be a file is left out"
+core.update_state(lambda s: (s["overrides"]["10.20.0.1"].pop("group"), s["extra_devices"].remove({"hostname": "..", "model": "routeros"})))
+k = "k"; base = "---\npassword: s3cret-value\ninterval: 60\nx: &a anchored-secret\nmodels:\n  m: {password: *a}\n"
+m, n = rawmask.mask(base, k); assert n == 2 and "s3cret" not in m and "anchored-secret" not in m and rawmask.unmask(m, base, k) == base
+ph = re.search(r'password: ("<hidden:[0-9a-f]+>")', m).group(1)
+for attack in (m.replace("interval: 60", "interval: " + ph), m + "note: [" + ph + "]\n"):
+    try: rawmask.unmask(attack, base, k); raise AssertionError("moved placeholder accepted")
+    except ValueError as e: assert "can only stay under" in str(e)
+try: rawmask.mask("---\n" + "".join("  " * i + f"k{i}:\n" for i in range(300)) + "  " * 300 + "x: 1\n", k); raise AssertionError("deep")
+except rawmask.TooComplex: pass
+print("18 hardening ok")
 print("ALL PANEL TESTS PASSED")

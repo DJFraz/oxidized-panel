@@ -670,6 +670,12 @@ def compute_nodes(st, cfg=None):
                 group = g
                 break
         group = ov.get("group") or group
+        # Names and groups become file and folder names in Oxidized's repository: never pass on one that would
+        # point outside it ("..", "a/b", ...). Safe ones come through unchanged.
+        group = safe_name(group).lstrip("-") or "default"
+        name = safe_name(name).lstrip("-")
+        if not name:
+            name, reason = safe_name(host) or "unnamed", reason or "its name can't be used as a file name"
         # "hostname" is what Oxidized's source map reads as the device name; the connection uses "ip".
         tags = {norm_tag(x) for x in ov.get("tags") or []}
         tags |= {tag for field, rx, tag in tag_rx if rx.search(str(facts.get(field, "")))}
@@ -780,6 +786,17 @@ def safe_name(s):
     s = re.sub(r"\s+", " ", str(s))
     s = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "-", s)
     return s.strip(" .")[:100]
+
+
+def bad_file_name(s):
+    """An error message if s can't be a device name or group as typed: Oxidized uses both as file and folder names
+    in its repository (or a group as a repository's name). None when it's fine."""
+    s = str(s or "")
+    if not s.strip():
+        return None
+    if safe_name(s) != s or s.startswith("-"):
+        return ('can\'t contain / \\ : * ? " < > |, start with "-", or start or end with a space or dot')
+    return None
 
 
 # Oxidized vars the panel can set per device; they reach Oxidized through the http source's vars_map.
