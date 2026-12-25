@@ -15,6 +15,8 @@ New:
 - Easier device type changes: model suggestions on the device page and in the Devices editor, the default model
   shown, and a warning when Oxidized skips a device for an unknown model (#5).
 - Credentials: enable per model and per group (#2).
+- Credentials: Edit button on each per-model and per-group entry (backup and command accounts) that fills the form
+  with its current values; renaming an entry moves it.
 - Older SSH algorithms (host key, key exchange, ciphers, MACs) per device, model or group, without editing the
   raw config (#3).
 - Tag suggestions when adding tags (#8).

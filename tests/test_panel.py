@@ -329,6 +329,23 @@ assert any("ssh_kex" in m for k, m in flashes() if k == "error")
 post("/credentials", {"action": "save", "kind": "models", "name": "edgeswitch", "username": "sw2", "legacy_ssh_clear": "1"})
 assert "vars" not in core.load_config()[0]["models"]["edgeswitch"]
 post("/credentials", {"action": "delete", "kind": "models", "name": "edgeswitch"})
+# edit existing per-model / per-group entries: the row carries its values; renaming moves the entry
+post("/credentials", {"action": "save", "kind": "models", "name": "edgeos", "username": "eo", "password": "eopw", "ssh_port": "2201", "ssh_kex": "diffie-hellman-group14-sha1"})
+h = get("/credentials")
+assert "editEntry(this, &#39;models&#39;)" in h or "editEntry(this, 'models')" in h, "Edit button"
+row = next(x for x in re.findall(r'data-entry="([^"]*)"', h) if "&#34;name&#34;: &#34;edgeos&#34;" in x)
+assert "&#34;ssh_port&#34;: 2201" in row and "diffie-hellman-group14-sha1" in row and "eopw" not in h, row
+post("/credentials", {"action": "save", "kind": "models", "orig": "edgeos", "name": "vyos", "username": "eo", "ssh_port": "2201"})
+m = core.load_config()[0]["models"]
+assert "edgeos" not in m and m["vyos"]["password"] == "eopw" and m["vyos"]["vars"] == {"ssh_port": 2201}, m.get("vyos")
+post("/credentials", {"action": "save", "kind": "models", "name": "routeros2", "username": "x"})
+post("/credentials", {"action": "save", "kind": "models", "orig": "vyos", "name": "routeros2", "username": "eo"})
+assert any("already an entry called routeros2" in m for k, m in flashes() if k == "error") and "vyos" in core.load_config()[0]["models"]
+post("/credentials", {"action": "delete", "kind": "models", "name": "vyos"}); post("/credentials", {"action": "delete", "kind": "models", "name": "routeros2"})
+post("/credentials", {"action": "push_save", "kind": "groups", "name": "core", "username": "pc", "password": "pcpw"})
+post("/credentials", {"action": "push_save", "kind": "groups", "orig": "core", "name": "core-routers", "username": "pc"})
+pg = core.load_state()["push_creds"]["groups"]; assert "core" not in pg and pg["core-routers"] == {"username": "pc", "password": "pcpw"}, pg
+post("/credentials", {"action": "push_delete", "kind": "groups", "name": "core-routers"})
 post("/node-settings/lab1", {"ssh_host_key": "ssh-rsa, ssh-dss", "enable_nopass": "1"})
 n = {r["node"]["hostname"]: r["node"] for r in core.compute_nodes(core.load_state(), core.load_config()[0])}["lab1"]
 assert n["ssh_host_key"] == "ssh-rsa, ssh-dss" and n["enable"] is True and "ssh_kex" not in n, n

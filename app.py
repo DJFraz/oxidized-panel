@@ -1119,8 +1119,9 @@ def _apply_entry(section, name, lower=False):
 
 
 def _legacy_ssh_form(prefilled=False):
-    """Older-SSH settings from a form: {var: value, or None to remove}. With prefilled=False (credentials rows, whose
-    form starts empty) a blank field leaves the setting as it is; with prefilled=True (device page) blank removes."""
+    """Older-SSH settings from a form: {var: value, or None to remove}. With prefilled=False (a form that starts
+    empty, e.g. a new credentials row) a blank field leaves the setting as it is; with prefilled=True (device page,
+    or a credentials row opened with Edit, whose fields show the current values) a blank field removes it."""
     if request.form.get("legacy_ssh_clear"):
         return dict.fromkeys(core.LEGACY_SSH_VARS)
     if request.form.get("legacy_ssh"):
@@ -1135,6 +1136,18 @@ def _legacy_ssh_form(prefilled=False):
         elif prefilled:
             out[k] = None
     return out
+
+
+def _rename_entry(section, orig, name, lower=False):
+    """Editing a per-model/per-group entry under a new name: move it, so no copy stays under the old name."""
+    orig = (orig or "").strip()
+    if lower:
+        orig, name = orig.lower(), name.lower()
+    if not orig or orig == name or orig not in section:
+        return
+    if name in section:
+        raise ValueError(f"There is already an entry called {name}; edit or delete that one.")
+    section[name] = section.pop(orig)
 
 
 def _set_var(entry, key, value):
@@ -1167,6 +1180,7 @@ def credentials():
                     elif action == "push_delete":
                         pc[kind].pop(name.lower() if kind == "models" else name, None)
                     elif action == "push_save" and kind in ("models", "groups"):
+                        _rename_entry(pc[kind], request.form.get("orig"), name, lower=(kind == "models"))
                         n2, entry = _apply_entry(pc[kind], name, lower=(kind == "models"))
                         pc[kind][n2] = entry
                 core.update_state(fn)
@@ -1191,6 +1205,7 @@ def credentials():
                 if action == "delete":
                     section.pop(name.lower() if kind == "models" else name, None)
                 else:
+                    _rename_entry(section, request.form.get("orig"), name, lower=(kind == "models"))
                     n2, entry = _apply_entry(section, name, lower=(kind == "models"))
                     port = int_field("ssh_port", lo=1, hi=65535)
                     _set_var(entry, "ssh_port", port or None)
@@ -1200,7 +1215,7 @@ def credentials():
                         _set_var(entry, "enable", True)            # Oxidized: run enable, no password asked
                     elif request.form.get("enable"):
                         _set_var(entry, "enable", request.form["enable"])
-                    for k, v in _legacy_ssh_form().items():
+                    for k, v in _legacy_ssh_form(prefilled=bool(request.form.get("orig"))).items():
                         _set_var(entry, k, v)
                     section[n2] = entry
                 cfg[kind] = section
@@ -1227,6 +1242,7 @@ def credentials():
             out.append({"name": name, "username": e.get("username", ""), "has_password": bool(e.get("password")),
                         "ssh_port": dig(e, "vars", "ssh_port", default=""),
                         "enable": "" if en in (None, False, "") else ("no password" if en is True else "password set"),
+                        "legacy": {k: dig(e, "vars", k, default="") or "" for k in core.LEGACY_SSH_VARS},
                         "other": sorted(k for k in e if k not in ("username", "password", "vars")) +
                                  (["older SSH algorithms"] if any(dig(e, "vars", k) for k in core.LEGACY_SSH_VARS)
                                   else [])})

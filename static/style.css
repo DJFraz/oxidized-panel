@@ -68,6 +68,8 @@ button[disabled] { opacity: .5; cursor: not-allowed; }
 .good-text { color: var(--good); font-weight: 600; }
 .bad-text { color: var(--bad); font-weight: 600; }
 .nowrap { white-space: nowrap; }
+.entry-head { margin: 14px 0 6px; font-size: 13px; }
+form.entry-form.editing { outline: 2px solid var(--accent); outline-offset: 6px; border-radius: 6px; }
 dialog.modal details.more { padding: 10px 0 6px; border-top: 1px solid var(--line); }
 dialog.modal details.more > summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
 .suggest { position: absolute; z-index: 50; background: var(--card); border: 1px solid var(--line); border-radius: 8px;
