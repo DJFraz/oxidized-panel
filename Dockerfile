@@ -1,6 +1,6 @@
-FROM python:3.12-slim
-RUN apt-get update && apt-get install -y --no-install-recommends git openssh-client tzdata \
- && rm -rf /var/lib/apt/lists/*
+# Alpine: about half the size of Debian slim, and far fewer known issues in the base system
+FROM python:3.12-alpine
+RUN apk upgrade --no-cache && apk add --no-cache git openssh-client tzdata
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --root-user-action=ignore --upgrade pip setuptools \
