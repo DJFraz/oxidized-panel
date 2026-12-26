@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.1 (2026-12-25)
 
 - The panel image is built on Alpine instead of Debian: 190 MB instead of 416 MB, with far fewer known issues in
   the base system.
