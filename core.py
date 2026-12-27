@@ -68,13 +68,17 @@ DEFAULT_STATE = {
     "overrides": {},             # LibreNMS hostname (older: device name) -> {"name","username","password","ssh_port",
                                  #   "enable","ssh_proxy","model","group"}
     "push_creds": {"default": {}, "models": {}, "groups": {}},   # write-capable account for command runs
-    "presets": {},               # name -> {"command": ..., "mode": "script"|"lines", "description": ...}
+    "presets": {},               # name -> {"command": ..., "mode": "script"|"lines", "description": ...,
+                                 #   "schedule": {...} (optional, see schedules.py)}
+    "stale_hours": 48,           # warn when a device has had no good backup for this long (0 = off), health.py
+    "checks": [],                # config checks: [{"id","name","kind": present|absent,"pattern","regex","models",
+                                 #   "groups","tags","enabled","notes"}], health.py
     "github_remote": "",
     "github_auto": False,        # the panel pushes to github_remote (files get .rsc/.txt), see ghsync.py
     "github_synced": "",         # Oxidized repository refs at the last good push
     "github_last": None,
     "notify": {
-        "events": {"fail": True, "recover": True, "change": True},
+        "events": {"fail": True, "recover": True, "change": True, "stale": True, "check": True, "job": True},
         "include_diff": True,
         "email": {"enabled": False, "host": "", "port": 587, "security": "starttls", "username": "",
                   "password": "", "sender": "", "to": []},

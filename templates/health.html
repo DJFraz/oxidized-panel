@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Backup health · Oxidized Panel{% endblock %}
+{% block body %}
+<h1>Backup health</h1>
+<p class="muted">Devices whose backups have gone quiet, and config checks: rules every device's current config
+  should follow. Both are checked every minute and can send a notification (Notifications page).</p>
+
+<div class="card">
+  <div class="page-head">
+    <h2>No recent good backup {% if hours %}<span class="badge {{ 'bad' if stale else 'good' }}">{{ stale|length }} of {{ total }}</span>{% endif %}</h2>
+  </div>
+  {% if not hours %}
+    <p class="muted">Turned off.</p>
+  {% elif stale %}
+    <p class="muted">These devices have had no good backup for over {{ hours }} hours. The last attempt's result shows why.</p>
+    <div class="scrollbox">
+    <table class="no-wrap">
+      <thead><tr><th>Device</th><th>Last good backup</th><th>For</th><th>Last attempt</th></tr></thead>
+      <tbody>
+      {% for r in stale %}
+      <tr><td><a href="{{ url_for('node', full=r.full) }}">{{ r.name }}</a></td><td>{{ r.since }}</td><td>{{ r.age }}</td>
+          <td><span class="badge {{ 'good' if r.status == 'success' else 'bad' }}">{{ r.status }}</span></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  {% else %}
+    <p>Every device has had a good backup in the last {{ hours }} hours.</p>
+  {% endif %}
+  {% if can('admin') %}
+  <form method="post" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="stale">
+    <label>Warn after (hours, 0 = off) <input name="stale_hours" value="{{ hours }}" inputmode="numeric" size="6"></label>
+    <button>Save</button>
+  </form>
+  <p class="muted help">Counts from the last good backup the panel saw, or the last saved change. Set it above how
+    often Oxidized backs up (its interval, one hour by default), with room for a missed run.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <div class="page-head">
+    <h2>Config checks</h2>
+    {% if can('admin') and not new and not editing %}<a class="button" href="{{ url_for('health_page', edit='new') }}#checkform">Add a check</a>{% endif %}
+  </div>
+  {% if rules %}
+  <table>
+    <thead><tr><th>Check</th><th>Rule</th><th>Applies to</th><th>Result</th>{% if can('admin') %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+    {% for r in rules %}{% set res = results.get(r.id) %}
+    <tr>
+      <td><b>{{ r.name }}</b>{% if r.notes %}<div class="muted small-text">{{ r.notes }}</div>{% endif %}</td>
+      <td>{{ 'Must contain' if r.kind == 'present' else 'Must not contain' }}{{ ' (regex)' if r.regex }}<br><code class="pat">{{ r.pattern }}</code></td>
+      <td>{% for x in r.models %}<span class="badge">model {{ x }}</span> {% endfor %}{% for x in r.groups %}<span class="badge">group {{ x }}</span> {% endfor %}{% for x in r.tags %}<span class="badge">tag {{ x }}</span> {% endfor %}{% if not (r.models or r.groups or r.tags) %}All devices{% endif %}</td>
+      <td>{% if not r.enabled %}<span class="muted">off</span>
+          {% elif res %}{% if res.fail %}<details><summary><span class="badge bad">{{ res.fail|length }} fail</span> <span class="muted">{{ res.pass }} pass</span></summary>
+            <ul class="tight">{% for d in res.fail %}<li><a href="{{ url_for('node', full=by[d]._full if d in by else d) }}">{{ d }}</a></li>{% endfor %}</ul></details>
+          {% else %}<span class="badge good">all {{ res.pass }} pass</span>{% endif %}
+          {% else %}<span class="muted">no devices</span>{% endif %}</td>
+      {% if can('admin') %}<td><a href="{{ url_for('health_page', edit=r.id) }}#checkform">edit</a></td>{% endif %}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No checks yet. A check is a line (or a pattern) that a device's current config must have, or must
+    not have. For example: every RouterOS router has <code>set telnet disabled=yes</code>, or no device's config
+    contains <code>add name=admin</code>.</p>
+  {% endif %}
+
+  {% if can('admin') and (new or editing) %}{% set e = editing or {} %}
+  <form method="post" id="checkform" class="card inset">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="id" value="{{ e.id or '' }}">
+    <h3>{{ 'Edit check' if editing else 'New check' }}</h3>
+    <div class="form-grid">
+      <label>Name <input name="name" value="{{ e.name or '' }}" maxlength="100" required placeholder="Telnet off"></label>
+      <label>The config must <select name="kind">
+        <option value="present">contain this</option>
+        <option value="absent" {{ 'selected' if e.kind == 'absent' }}>not contain this</option></select></label>
+    </div>
+    <label>Text to look for
+      <textarea name="pattern" rows="3" class="mono" spellcheck="false" required maxlength="500"
+                placeholder="/ip service set telnet disabled=yes">{{ e.pattern or '' }}</textarea></label>
+    <p class="muted help">Plain text matches anywhere in a line, case and spaces as written. With several lines, each
+      must be found (in any order). Comment lines (starting with # or !) are ignored, so the version and date lines
+      Oxidized adds never count.</p>
+    <label class="check"><input type="checkbox" name="regex" value="1" {{ 'checked' if e.regex }}> It's a regular expression
+      (Python; ^ and $ match at the start and end of each line)</label>
+    <h4 class="form-section">Which devices (blank: all)</h4>
+    <p class="muted help">A device is checked if it matches every box that's filled in. Separate several with commas.</p>
+    <div class="form-grid">
+      <label>Models <input name="models" value="{{ (e.models or [])|join(', ') }}" placeholder="e.g. routeros" autocomplete="off"></label>
+      <label>Groups <input name="groups" value="{{ (e.groups or [])|join(', ') }}" autocomplete="off"></label>
+      <label>Tags <input name="tags" value="{{ (e.tags or [])|join(', ') }}" autocomplete="off"></label>
+    </div>
+    <label>Notes (optional) <input name="notes" value="{{ e.notes or '' }}" maxlength="300" placeholder="Why this matters, or how to fix it"></label>
+    <label class="check"><input type="checkbox" name="enabled" value="1" {{ 'checked' if e.enabled is not defined or e.enabled }}> Turned on</label>
+    <div class="form-actions">
+      <button class="primary" name="action" value="save_check">Save check</button>
+      <a class="button" href="{{ url_for('health_page') }}">Cancel</a>
+      {% if editing %}<button name="action" value="delete_check" class="danger push-right" formnovalidate
+          onclick="return confirm('Delete this check?')">Delete</button>{% endif %}
+    </div>
+  </form>
+  <script src="{{ url_for('static', filename='suggest.js') }}"></script>
+  <script>{ const f = document.getElementById('checkform');
+    suggest(f.querySelector('input[name=models]'), {{ model_items|tojson }}, {multi: true});
+    suggest(f.querySelector('input[name=tags]'), {{ tag_items|tojson }}, {multi: true});
+    suggest(f.querySelector('input[name=groups]'), {{ groups|tojson }}, {multi: true}); }</script>
+  {% endif %}
+</div>
+{% endblock %}

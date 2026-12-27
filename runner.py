@@ -187,7 +187,8 @@ def ssh_run(host, port, username, password, command, mode, timeout):
 
 
 def start_job(user, name, command, mode, cred, targets, threads=5, timeout=30, stop_on_error=True,
-              backup_after=False):
+              backup_after=False, on_done=None):
+    """Start a job in a background thread and return its id. on_done(job) is called when it ends."""
     jid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
     job = {"id": jid, "name": name or "Ad-hoc command", "user": user, "created": _now(), "finished": None,
            "status": "running", "command": command, "mode": mode, "cred": cred, "threads": threads,
@@ -198,7 +199,7 @@ def start_job(user, name, command, mode, cred, targets, threads=5, timeout=30, s
     save_job(job)
     ev = threading.Event()
     _cancel[jid] = ev
-    threading.Thread(target=_run, args=(job, targets, ev), daemon=True, name=f"job-{jid}").start()
+    threading.Thread(target=_run, args=(job, targets, ev, on_done), daemon=True, name=f"job-{jid}").start()
     return jid
 
 
@@ -210,7 +211,7 @@ def stop_job(jid):
     return False
 
 
-def _run(job, targets, ev):
+def _run(job, targets, ev, on_done=None):
     cfg, _err = core.load_config()
     st = core.load_state()
 
@@ -260,3 +261,120 @@ def _run(job, targets, ev):
             job["finished"] = _now()
             save_job(job)
         _cancel.pop(job["id"], None)
+        if on_done:
+            try:
+                on_done(job)
+            except Exception:  # noqa: BLE001, S110 - a failed alert must not hide the job's own result
+                pass
+
+
+# --------------------------------------------------------------------------- restore a saved config (RouterOS)
+
+RESTORE_FILE = "panel-restore.rsc"
+RESTORE_ACTIONS = {
+    "upload": "Upload only",
+    "dryrun": "Upload and check (dry run)",
+    "import": "Upload and import onto the running router",
+    "reset": "Upload, reset and restore (full restore)",
+}
+
+
+def restore_commands(action, from_line=None, fname=RESTORE_FILE):
+    """The RouterOS commands a restore action runs after the upload (none for "upload")."""
+    if action == "dryrun":
+        return [f"/import file-name={fname} verbose=yes dry-run"]
+    if action == "import":
+        return [f"/import file-name={fname} verbose=yes" + (f" from-line={int(from_line)}" if from_line else "")]
+    if action == "reset":
+        return [f"/system reset-configuration no-defaults=yes skip-backup=yes keep-users=yes run-after-reset={fname}"]
+    return []
+
+
+def restore_text(text, action, delay=True):
+    """The file to upload: the saved export, with a short wait first for a full restore so interfaces are up."""
+    text = text.replace("\r\n", "\n")
+    if action == "reset" and delay:
+        text = ":delay 15s\n" + text
+    return text
+
+
+def _restore(job, host, port, username, password, text, cmds, timeout):
+    name = next(iter(job["results"]))
+
+    def update(**kw):
+        with _lock:
+            job["results"][name].update(kw)
+            save_job(job)
+    update(status="running", started=_now())
+    out = []
+    client = paramiko.SSHClient()
+    with _hk_lock:
+        if os.path.exists(KNOWN_HOSTS):
+            client.get_host_keys().load(KNOWN_HOSTS)
+    client.set_missing_host_key_policy(_RememberFirstKey())
+    status = "ok"
+    try:
+        try:
+            client.connect(host, port=int(port or 22), username=username, password=password, look_for_keys=False,
+                           allow_agent=False, timeout=timeout, banner_timeout=timeout, auth_timeout=timeout)
+        except paramiko.BadHostKeyException:
+            raise RuntimeError(f"{host}'s SSH key has changed since the panel first connected, so nothing was "
+                               "sent. If the device was replaced or reset, forget its saved key on the Service "
+                               "page and try again.") from None
+        sftp = client.open_sftp()
+        try:
+            with sftp.open(RESTORE_FILE, "w") as f:
+                f.write(text.encode())
+            size = sftp.stat(RESTORE_FILE).st_size
+        finally:
+            sftp.close()
+        out.append(f">>> uploaded {RESTORE_FILE} ({size} bytes)\n")
+        for c in cmds:
+            out.append(f">>> {c}\n")
+            stdin, stdout, stderr = client.exec_command(c, timeout=timeout)
+            if "reset-configuration" in c:
+                try:                            # answers "Dangerous! Reset anyway? [y/N]" if the router asks
+                    stdin.write("y\n")
+                    stdin.flush()
+                except OSError:
+                    pass
+            try:
+                o = stdout.read().decode("utf-8", "replace") + stderr.read().decode("utf-8", "replace")
+            except OSError:                     # the router dropped the session: expected when it resets
+                o = ""
+            out.append(o.replace("\r", "") or "(no output)\n")
+        text_out = "".join(out)
+        if (ERROR_RE.search(text_out) or re.search(r"^\s*(failure|error)\b", text_out, re.I | re.M)
+                or re.search(r"\(line \d+ column \d+\)", text_out)):     # RouterOS names the failing line
+            status = "warning"
+    except Exception as e:  # noqa: BLE001 - report any failure on the job page
+        out.append(f"{type(e).__name__}: {e}\n")
+        status = "error"
+    finally:
+        client.close()
+    update(status=status, output="".join(out)[:MAX_OUTPUT], ended=_now())
+    with _lock:
+        job["status"] = "done"
+        job["finished"] = _now()
+        save_job(job)
+
+
+def start_restore(user, target, text, action, from_line=None, delay=True, timeout=60, access=None, version=""):
+    """Upload a saved config to one RouterOS device and run the chosen action, as a job. access: the command
+    account from core.resolve_access(). Returns the job id."""
+    if action not in RESTORE_ACTIONS:
+        raise ValueError("Unknown restore action.")
+    cmds = restore_commands(action, from_line)
+    jid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
+    shown = [f"(upload version {version[:8]} as {RESTORE_FILE})"] + cmds
+    job = {"id": jid, "name": f"Restore {target['name']}: {RESTORE_ACTIONS[action].lower()}", "user": user,
+           "created": _now(), "finished": None, "status": "running", "command": "\n".join(shown), "mode": "lines",
+           "cred": "push", "threads": 1, "timeout": timeout, "stop_on_error": True, "backup_after": False,
+           "backups": None, "restore": {"action": action, "version": version, "from_line": from_line},
+           "results": {target["name"]: {"ip": target["ip"], "model": target.get("model"), "group": target.get("group"),
+                                        "status": "pending", "output": "", "started": None, "ended": None}}}
+    save_job(job)
+    threading.Thread(target=_restore, args=(job, target["ip"], access["vars"].get("ssh_port", 22), access["username"],
+                                            access["password"], restore_text(text, action, delay), cmds, timeout),
+                     daemon=True, name=f"restore-{jid}").start()
+    return jid

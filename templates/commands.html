@@ -6,6 +6,24 @@ Each device's output is kept in Job history. Commands that only look (<code>/exp
 use the read-only backup account; commands that change the config need the command account, which only admins can
 use.</p>
 
+{% if scheduled %}
+<div class="card">
+  <h2>Scheduled presets</h2>
+  <table class="no-wrap">
+    <thead><tr><th>Preset</th><th>When and where</th><th>Devices now</th><th>Next run</th><th>Last run</th></tr></thead>
+    <tbody>
+    {% for s in scheduled %}
+    <tr><td><a href="{{ url_for('commands', preset=s.name) }}">{{ s.name }}</a>{% if s.cred == 'push' %} <span class="badge bad" title="Runs with the command account, which can change config">command account</span>{% endif %}</td>
+        <td>{{ s.desc }}</td><td>{{ s.count }}</td><td>{{ s.next }}</td>
+        <td>{% if s.last_job %}<a href="{{ url_for('job', jid=s.last_job) }}">results</a>{% else %}<span class="muted">not yet</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted help">Times are the panel's time zone. Devices are picked when the run starts, so new devices with a
+    matching tag or group are included.</p>
+</div>
+{% endif %}
+
 {% if presets %}
 <div class="card">
   <h2>Presets</h2>
@@ -114,7 +132,35 @@ use.</p>
       <label>Description <input name="description" value="{{ preset.description or '' }}"></label>
     </div>
     <p class="muted help">Saves the commands, how they're sent and the account chosen under 3. Options, so anyone can
-      run them again with one click. The devices aren't saved.</p>
+      run them again with one click. The devices you ticked aren't saved; a schedule picks its own below.</p>
+    {% set sc = preset.schedule or {} %}
+    <h4 class="form-section">Run on a schedule (optional)</h4>
+    <div class="form-grid">
+      <label>Run <select name="sched_every" onchange="document.getElementById('sched-more').hidden = this.value === 'off'">
+        <option value="off">Only when someone clicks Run</option>
+        <option value="daily" {{ 'selected' if sc.every == 'daily' }}>Every day</option>
+        <option value="weekly" {{ 'selected' if sc.every == 'weekly' }}>Every week</option></select></label>
+    </div>
+    <div id="sched-more" {{ 'hidden' if not sc.every }}>
+      <div class="form-grid">
+        <label>At (HH:MM) <input name="sched_time" value="{{ sc.time or '03:00' }}" placeholder="03:00" inputmode="numeric"></label>
+        <label>Day (weekly) <select name="sched_day">{% for d in days %}<option value="{{ loop.index0 }}" {{ 'selected' if sc.day == loop.index0 }}>{{ d }}</option>{% endfor %}</select></label>
+        <label>Devices at a time <input name="sched_threads" value="{{ sc.threads or 5 }}" inputmode="numeric"></label>
+        <label>Timeout per device (s) <input name="sched_timeout" value="{{ sc.timeout or 30 }}" inputmode="numeric"></label>
+      </div>
+      <p class="muted help">Runs on every device that has any of these tags, groups, models or names when it starts.
+        Separate several with commas.</p>
+      <div class="form-grid">
+        <label>Tags <input name="sched_tags" value="{{ (sc.tags or [])|join(', ') }}" autocomplete="off"></label>
+        <label>Groups <input name="sched_groups" value="{{ (sc.groups or [])|join(', ') }}" autocomplete="off"></label>
+        <label>Models <input name="sched_models" value="{{ (sc.models or [])|join(', ') }}" placeholder="e.g. routeros" autocomplete="off"></label>
+        <label>Device names <input name="sched_names" value="{{ (sc.names or [])|join(', ') }}" autocomplete="off"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="sched_alert" value="1" {{ 'checked' if sc.alert is not defined or sc.alert }}>
+        Send a notification when a run has errors (Notifications page)</label>
+      <p class="muted help">A scheduled run doesn't ask to confirm, even with the command account, and doesn't stop at
+        the first error.</p>
+    </div>
     <div class="form-actions">
       <button name="action" value="save_preset" formnovalidate>Save preset</button>
       {% if preset_name %}<button name="action" value="delete_preset" class="danger" formnovalidate

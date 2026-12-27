@@ -28,10 +28,12 @@ import core
 import ghsync
 import monitor
 import extra_devices
+import health
 import oxmodels
 import oxweb
 import rawmask
 import runner
+import schedules
 import twofactor
 import updates
 from core import dig, put
@@ -538,7 +540,14 @@ def dashboard():
                 "has_password": bool(ov.get("password")), "has_enable": bool(ov.get("enable")),
                 "group": n.get("group") or "", "model": n.get("model") or ""}
     problems = core.setup_problems() if can("admin") else []
-    return render_template("dashboard.html", nodes=nodes, counts=counts, tags=tags, devinfo=devinfo, problems=problems,
+    hstate = health.load()
+    try:
+        n_stale = len(health.stale(nodes, None, hstate)) if nodes else 0
+    except Exception:  # noqa: BLE001 - never let the summary break the Devices page
+        n_stale = 0
+    names = {n["name"] for n in nodes}
+    n_check = len([d for d in hstate["checks"]["devices"] if d in names])
+    return render_template("dashboard.html", nodes=nodes, n_stale=n_stale, n_check=n_check, counts=counts, tags=tags, devinfo=devinfo, problems=problems,
                            tag_items=core.tag_items() if can("admin") else [],
                            model_items=_model_items() if can("admin") else [],
                            unknown_models=[{"name": x["hostname"], "model": x["os"]} for x in core.cached_source() or []
@@ -748,7 +757,17 @@ def node(full):
     model_default = served.get("_default_os", "")
     cfg, _ = core.load_config()
     kind, ext = device_kind(name, (n or {}).get("model"))
+    push_user = login_user = ""
+    if n is not None and can("operator"):
+        login_user = core.resolve_access(cfg, st, name, n.get("model"), group, "backup")["username"] or ""
+        if can("admin"):
+            push_user = core.resolve_access(cfg, st, name, n.get("model"), group, "push")["username"] or ""
+    checks = health.load()["checks"]
+    failed_checks = [r for r in st["checks"] if r["id"] in checks["devices"].get(name, [])]
     return render_template("node.html", full=full, n=n, name=name, versions=versions, current=current,
+                           push_user=push_user, login_user=login_user, restore_actions=runner.RESTORE_ACTIONS, restore_file=runner.RESTORE_FILE,
+                           failed_checks=failed_checks, secrets_hidden=bool((cfg or {}).get("vars", {})
+                                                                            .get("remove_secret")),
                            kind=kind, file=f"{name}-{versions[0]['short']}{ext}" if versions else f"{name}{ext}",
                            tags=core.tags_by_name().get(name, []), tag_items=core.tag_items(),
                            model_items=_model_items(), model_now=model_now, model_default=model_default,
@@ -845,6 +864,125 @@ def node_version(full):
         return Response(text, mimetype="text/plain",
                         headers={"Content-Disposition": download_header(f"{name}-{oid[:8]}{device_kind(name)[1]}")})
     return render_template("version.html", full=full, name=name, oid=oid, text=text)
+
+
+@app.post("/node-restore/<path:full>")
+@require("admin")
+def node_restore(full):
+    """Send a saved RouterOS version back to the device with the command account (see runner.start_restore)."""
+    oid = check_oid(request.form.get("oid"))
+    action = request.form.get("action", "")
+    nodes = {n["_full"]: n for n in nodes_or_flash()}
+    n = nodes.get(full)
+    back = redirect(url_for("node", full=full))
+    if n is None:
+        flash("Oxidized doesn't list this device right now, so the panel doesn't know where to send the config.",
+              "error")
+        return back
+    name = n["name"]
+    if device_kind(name, n.get("model"))[0] != "routeros":
+        flash("Sending a config to the device is only for MikroTik RouterOS so far.", "error")
+        return back
+    if action not in runner.RESTORE_ACTIONS:
+        abort(400)
+    if request.form.get("confirm", "").strip() != name:
+        flash(f"To send the config, type the device's name ({name}) to confirm.", "error")
+        return back
+    from_line = None
+    if action == "import" and request.form.get("from_line", "").strip():
+        try:
+            from_line = int_field("from_line", 0, 1, 10_000_000)
+        except ValueError as e:
+            flash(str(e), "error")
+            return back
+    repo, path = core.version_file(_device_files(name, n.get("group")), oid)
+    if not repo:
+        abort(404)
+    text = core.git(repo, "show", f"{oid}:{path}").stdout
+    if not text.strip():
+        flash("That version is empty.", "error")
+        return back
+    cfg, _err = core.load_config()
+    acc = core.resolve_access(cfg, core.load_state(), name, n.get("model"), n.get("group"), "push")
+    if not acc["username"]:
+        flash("Set up the command account on the Credentials page first: sending a config needs an account that "
+              "can change it.", "error")
+        return back
+    if acc["vars"].get("ssh_proxy"):
+        flash("This device uses a jump host, which the panel can't use to send a config.", "error")
+        return back
+    jid = runner.start_restore(session["user"], {"name": name, "ip": n.get("ip") or name, "model": n.get("model"),
+                                                 "group": n.get("group")},
+                               text, action, from_line=from_line, delay=bool(request.form.get("delay")),
+                               access=acc, version=oid)
+    log("config sent to device", f"{name}: {runner.RESTORE_ACTIONS[action]}, version {oid[:8]}, job {jid}")
+    return redirect(url_for("job", jid=jid))
+
+
+@app.route("/health", methods=["GET", "POST"])
+@require("viewer")
+def health_page():
+    if request.method == "POST":
+        if not can("admin"):
+            abort(403)
+        action = request.form.get("action")
+        if action == "stale":
+            try:
+                hours = int_field("stale_hours", 48, 0, 24 * 90)
+            except ValueError as e:
+                flash(str(e), "error")
+                return redirect(url_for("health_page"))
+            core.update_state(lambda s: s.__setitem__("stale_hours", hours))
+            log("stale warning set", f"{hours} h")
+            flash("Saved. " + (f"Devices without a good backup for {health.age_text(hours)} are listed and alerted."
+                               if hours else "Stale-backup warnings are off."), "ok")
+        elif action == "save_check":
+            f = request.form
+            try:
+                rule = health.validate_rule({"id": f.get("id") or None, "name": f.get("name"), "kind": f.get("kind"),
+                                             "pattern": f.get("pattern"), "regex": f.get("regex"),
+                                             "models": f.get("models"), "groups": f.get("groups"),
+                                             "tags": f.get("tags"), "enabled": bool(f.get("enabled")),
+                                             "notes": f.get("notes")})
+            except ValueError as e:
+                flash(str(e), "error")
+                return redirect(url_for("health_page", edit=f.get("id") or "new"))
+
+            def fn(s):
+                rules = [r for r in s["checks"] if r["id"] != rule["id"]]
+                old = [i for i, r in enumerate(s["checks"]) if r["id"] == rule["id"]]
+                rules.insert(old[0] if old else len(rules), rule)
+                s["checks"] = rules[:200]
+            core.update_state(fn)
+            log("config check saved", rule["name"])
+            flash(f"Check \"{rule['name']}\" saved.", "ok")
+        elif action == "delete_check":
+            rid = request.form.get("id", "")
+            core.update_state(lambda s: s.__setitem__("checks", [r for r in s["checks"] if r["id"] != rid]))
+            log("config check deleted", rid)
+            flash("Check deleted.", "ok")
+        return redirect(url_for("health_page"))
+
+    nodes = nodes_or_flash()
+    st = core.load_state()
+    h = health.load()
+    stale = health.stale(nodes, st, h)
+    good = health.last_good(nodes, h)
+    fmt = lambda e: datetime.datetime.fromtimestamp(e).strftime("%Y-%m-%d %H:%M") if e else "never"  # noqa: E731
+    by = {n["name"]: n for n in nodes}
+    stale_rows = sorted(({"name": k, "full": by[k]["_full"], "status": by[k]["_status"], "since": fmt(v["since"]),
+                          "age": health.age_text(v["age_h"])} for k, v in stale.items()),
+                        key=lambda r: r["since"])
+    checks = health.run_checks(nodes, st)
+    rules = st["checks"]
+    edit = request.args.get("edit", "")
+    editing = next((r for r in rules if r["id"] == edit), None) if edit and edit != "new" else None
+    return render_template("health.html", stale=stale_rows, hours=health.stale_hours(st), rules=rules,
+                           results=checks["results"], by=by, editing=editing, new=edit == "new",
+                           total=len(nodes), last_good={k: fmt(v) for k, v in good.items()},
+                           model_items=_model_items() if can("admin") else [],
+                           tag_items=core.tag_items() if can("admin") else [],
+                           groups=[[g, ""] for g in sorted({n.get("group") or "" for n in nodes} - {""})])
 
 
 def diff_lines(text):
@@ -1041,11 +1179,24 @@ def commands():
                 flash(f"Preset '{pname}' deleted.", "ok")
             else:
                 cred = "push" if request.form.get("cred") == "push" else "backup"
+                try:
+                    sched = schedules.validate(request.form.get, request.form.getlist)
+                except ValueError as e:
+                    flash(str(e) + " The preset wasn't saved.", "error")
+                    return redirect(url_for("commands", preset=pname if pname in st["presets"] else None))
                 preset = {"command": request.form.get("command", ""), "mode": request.form.get("mode", "script"),
                           "cred": cred, "description": request.form.get("description", "")[:200]}
+                if not preset["command"].strip():
+                    flash("Enter the commands before saving a preset.", "error")
+                    return redirect(url_for("commands"))
+                if sched:
+                    old = (st["presets"].get(pname) or {}).get("schedule") or {}
+                    sched.update(last_run=old.get("last_run"), last_job=old.get("last_job"),
+                                 created=old.get("created") or int(time.time()))
+                    preset["schedule"] = sched
                 core.update_state(lambda s: s["presets"].__setitem__(pname, preset))
-                log("preset saved", pname)
-                flash(f"Preset '{pname}' saved.", "ok")
+                log("preset saved", pname + (f" (scheduled {schedules.describe(sched)})" if sched else ""))
+                flash(f"Preset '{pname}' saved." + (f" It runs {schedules.describe(sched)}." if sched else ""), "ok")
             return redirect(url_for("commands", preset=pname))
 
         names = request.form.getlist("names")
@@ -1097,7 +1248,13 @@ def commands():
             flash("This preset uses the command account, which " + ("isn't set up yet (Credentials page)."
                   if can("admin") else "only admins can use.") + " The backup account is selected instead.", "error")
         want_cred = "backup"
+    scheduled = [{"name": k, "desc": schedules.describe(p["schedule"]), "cred": p.get("cred", "backup"),
+                  "next": datetime.datetime.fromtimestamp(schedules.next_due(p["schedule"])).strftime("%Y-%m-%d %H:%M"),
+                  "last_job": p["schedule"].get("last_job"),
+                  "count": len(schedules.targets(p["schedule"], nodes, tags))}
+                 for k, p in sorted(st["presets"].items()) if p.get("schedule")]
     return render_template("commands.html", nodes=nodes, preselect=preselect, presets=st["presets"],
+                           scheduled=scheduled, days=schedules.DAYS,
                            users=users, want_cred=want_cred,
                            tags=tags, all_tags=sorted({x for v in tags.values() for x in v}),
                            preset_name=preset_name if preset else "", preset=preset, push_ready=push_ready,
@@ -1726,7 +1883,8 @@ def notifications():
 
             def fn(st):
                 n = st["notify"]
-                n["events"] = {k: bool(request.form.get(f"ev_{k}")) for k in ("fail", "recover", "change")}
+                n["events"] = {k: bool(request.form.get(f"ev_{k}"))
+                               for k in ("fail", "recover", "change", "stale", "check", "job")}
                 n["include_diff"] = bool(request.form.get("include_diff"))
                 em = n["email"]
                 em.update(enabled=bool(request.form.get("email_enabled")),

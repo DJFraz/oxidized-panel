@@ -438,9 +438,7 @@ pre.cmd { background: var(--code-bg); color: var(--code-ink); border: 1px solid 
 .copy-cmd { position: absolute; top: 6px; right: 6px; padding: 3px 10px; font-size: 12px; border-radius: 6px;
   background: #2a3442; color: var(--code-ink); border: 1px solid rgba(255, 255, 255, .22); }
 .copy-cmd:hover { background: #3a4658; }
-@media (max-width: 700px) {   /* long commands wrap inside the box instead of running under the Copy button */
-  .cmdbox pre.cmd { white-space: pre-wrap; overflow-wrap: anywhere; }
-}
+.cmdbox pre.cmd { white-space: pre-wrap; overflow-wrap: anywhere; }   /* long commands wrap, never under the button */
 .seg.tabs { margin: 4px 0 6px; }
 dialog.modal.wide { width: min(860px, calc(100vw - 32px)); }
 dialog.modal .dlg { display: flex; flex-direction: column; width: 100%; max-height: calc(100vh - 48px); }
@@ -475,3 +473,11 @@ th[data-sort]:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 ul.problems { margin: 6px 0 10px; padding-left: 20px; }
 ul.problems li { margin: 6px 0; line-height: 1.45; }
 .preset-save { margin-top: 28px; }
+
+/* restore window, backup health */
+.card.inset { background: var(--bg); box-shadow: none; margin-top: 12px; }
+.radio-list { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 10px; }
+ol.restore-steps > li { margin-bottom: 10px; }
+code.pat { white-space: pre-wrap; word-break: break-word; }
+ul.tight { margin: 6px 0 0; padding-left: 18px; }
+.card table + .help, .card .tscroll + .help { margin-top: 10px; }

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Backup health page: devices with no good backup for a set time (48 hours by default), shown on Devices and sent
+  as a notification.
+- Config checks: rules that each device's current config must or must not contain (plain text or a regular
+  expression), by model, group or tag. Failing devices are listed, marked on their page and notified.
+- Scheduled presets: a saved preset can run daily or weekly on the devices with given tags, groups, models or
+  names, with a notification when a run has errors.
+- Device page: a Restore window with the commands filled in for that device and version, and for RouterOS, sending
+  the saved version back to the router (upload, dry run, import from a line, or full reset and restore that keeps
+  users) with the command account. Admins only, confirmed by typing the device's name.
 - Restore guides: every command box has the same width and spacing, and a Copy button.
 - RouterOS restore guide: check the file first with a dry run; full restore keeps the router's users and passwords
   (`keep-users=yes`), so a router whose default password is on its label can still be logged into; an import that

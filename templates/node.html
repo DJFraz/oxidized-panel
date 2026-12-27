@@ -6,7 +6,7 @@
 <div class="row between">
   <h1>{{ name }}</h1>
   <div class="row">
-    {% if have_repo %}<button type="button" onclick="document.getElementById('restoredlg').showModal()">How to restore</button>{% endif %}
+    {% if have_repo %}<button type="button" onclick="document.getElementById('restoredlg').showModal()">Restore</button>{% endif %}
     {% if can('operator') %}
     <a class="button" href="{{ url_for('commands', names=name) }}">Run command</a>
     <form method="post" action="{{ url_for('action_next') }}" class="inline">
@@ -33,6 +33,12 @@
 </div>
 {% else %}
 <div class="flash error">Oxidized doesn't list this device right now. Showing what's saved in git.</div>
+{% endif %}
+
+{% if failed_checks %}
+<div class="flash error">Fails {{ failed_checks|length }} config check{{ 's' if failed_checks|length != 1 }}:
+  {% for r in failed_checks %}<b>{{ r.name }}</b>{{ ', ' if not loop.last }}{% endfor %}.
+  <a href="{{ url_for('health_page') }}">Backup health</a></div>
 {% endif %}
 
 {% if saved_in %}
@@ -159,10 +165,84 @@
       <div><h2>Restore {{ name }}</h2>
         <p class="muted">{{ {'routeros': 'MikroTik RouterOS', 'edgeos': 'Ubiquiti EdgeOS / UFiber OLT', 'edgeswitch': 'Ubiquiti EdgeSwitch',
                              'airos': 'Ubiquiti airMAX (airOS)'}.get(kind, 'General steps for this device type') }}
-          · <a href="{{ url_for('help_restore') }}">open as a page</a></p></div>
+          · <a href="{{ url_for('help_restore') }}">full guide as a page</a></p></div>
       <button type="button" class="icon" onclick="this.closest('dialog').close()" title="Close">✕</button>
     </header>
-    <div class="body">{{ restore_help(kind, name, (n.ip if n else none), file) }}</div>
+    <div class="body">
+    {% if kind == 'routeros' %}
+      {% set ip = (n.ip if n else '<router-ip>') %}
+      {% set ruser = push_user or 'admin' %}
+      <div class="field">
+        <label>Version to restore
+          <select id="rs-ver" onchange="rsUpdate()">
+            {% for v in versions %}<option value="{{ v.oid }}" data-short="{{ v.short }}"
+              data-dl="{{ url_for('node_version', full=full, oid=v.oid, download=1) }}">{{ v.date }} · {{ v.short }}{{ ' (newest)' if loop.first }}{% if v.group and moved %} · {{ v.group }}{% endif %}</option>{% endfor %}
+          </select></label>
+        <p class="muted help"><a id="rs-dl" href="#">Download this version</a> ·
+          <a id="rs-view" href="#" target="_blank" rel="noopener">view it</a>          {% if versions|length > 1 %}<span id="rs-diff-wrap">· <a id="rs-diff" href="#">what's different from the newest</a></span>{% endif %}</p>
+      </div>
+      {% if secrets_hidden %}<p class="flash error">Saved configs leave secrets out ("Hide secrets in saved configs" is
+        on): put back WireGuard/IPsec keys, PPP and RADIUS secrets and SNMP communities after restoring.</p>{% endif %}
+
+      <h3>Commands for this device</h3>
+      <p class="muted">Filled in for {{ name }}{% if n %} at {{ n.ip }}{% endif %}. Run them from a computer that has
+        the downloaded file, and a terminal on the router.</p>
+      <ol class="restore-steps">
+        <li>Upload the file{% if not push_user %} (as an account that can write files; <b>admin</b> shown){% endif %}:
+          <pre class="cmd" id="rs-scp"></pre></li>
+        <li>Check it first. This reports any line RouterOS can't read, without changing anything:
+          <pre class="cmd">/import file-name=restore.rsc verbose=yes dry-run</pre></li>
+        <li>Then either import it onto the running router (turn on Safe Mode with Ctrl+X first):
+          <pre class="cmd">/import file-name=restore.rsc verbose=yes</pre>
+          <p class="muted help">If it stops at a line, fix that, then carry on from it with
+            <code>from-line=</code> and the line's number.</p>
+          or wipe the router and load the file as it starts (full restore; keeps the router's users):
+          <pre class="cmd">/system reset-configuration no-defaults=yes skip-backup=yes keep-users=yes run-after-reset=restore.rsc</pre></li>
+      </ol>
+
+      {% if can('admin') and n %}
+      <h3>Or let the panel send it</h3>
+      {% if not push_user %}
+        <p class="flash error">The panel sends configs with the <b>command account</b>, which isn't set up for this
+          device. Add it on the <a href="{{ url_for('credentials') }}">Credentials</a> page.</p>
+      {% else %}
+      <form method="post" action="{{ url_for('node_restore', full=full) }}" class="card inset" id="rs-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="oid" id="rs-oid">
+        <p class="muted">The panel uploads the version picked above to the router as <code>{{ restore_file }}</code>
+          over SSH, logging in as <b>{{ push_user }}</b> (the command account), then does what you choose. The output
+          is kept in Job history.</p>
+        <div class="radio-list">
+          {% for k, label in restore_actions.items() %}
+          <label class="check"><input type="radio" name="action" value="{{ k }}" {{ 'checked' if k == 'dryrun' }} onchange="rsUpdate()"> {{ label }}</label>
+          {% endfor %}
+        </div>
+        <div id="rs-opt-import" class="field" hidden>
+          <label>Start from line (optional) <input name="from_line" inputmode="numeric" placeholder="1"></label>
+          <p class="muted help">To carry on after a line that failed last time.</p>
+        </div>
+        <div id="rs-opt-reset" hidden>
+          <p class="flash error"><b>The router resets and drops off the network</b> until the file has run, and
+            the panel can't see whether it worked. Do this only with a way back in (console, MAC-Winbox, someone on
+            site). Users and passwords stay (<code>keep-users=yes</code>).</p>
+          <label class="check"><input type="checkbox" name="delay" value="1" checked> Wait 15 seconds before loading,
+            so interfaces are up</label>
+        </div>
+        <p class="muted help" id="rs-note-import" hidden>Runs on the live router. A line that fails stops the
+          import, and the lines before it stay applied. Try the dry run first.</p>
+        <div class="field">
+          <label>Type <b>{{ name }}</b> to confirm <input name="confirm" autocomplete="off" required></label>
+        </div>
+        <div class="form-actions"><button class="primary" id="rs-go">Send to device</button></div>
+      </form>
+      {% endif %}
+      {% endif %}
+
+      <details class="card"><summary><b>Full restore guide</b></summary>{{ restore_help(kind, name, (n.ip if n else none), file) }}</details>
+    {% else %}
+      {{ restore_help(kind, name, (n.ip if n else none), file) }}
+    {% endif %}
+    </div>
   </div>
 </dialog>
 <script>
@@ -170,6 +250,28 @@
   const d = document.getElementById('restoredlg');
   d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
 })();
+{% if kind == 'routeros' %}
+const RS = {name: {{ name|tojson }}, ip: {{ ip|tojson }}, user: {{ ruser|tojson }},
+            view: {{ url_for('node_version', full=full, oid='OID')|tojson }}, diff: {{ url_for('node_diff', full=full, new=(versions[0].oid if versions else ''), old='OID')|tojson }}};
+function rsUpdate() {
+  const sel = document.getElementById('rs-ver'); const o = sel.selectedOptions[0];
+  const file = RS.name + '-' + o.dataset.short + '.rsc';
+  document.getElementById('rs-scp').textContent = 'scp "' + file + '" ' + RS.user + '@' + RS.ip + ':restore.rsc';
+  document.getElementById('rs-dl').href = o.dataset.dl;
+  document.getElementById('rs-view').href = RS.view.replace('OID', o.value);
+  const df = document.getElementById('rs-diff');
+  if (df) { document.getElementById('rs-diff-wrap').hidden = sel.selectedIndex === 0; df.href = RS.diff.replace('OID', o.value); }
+  const oid = document.getElementById('rs-oid'); if (oid) oid.value = o.value;
+  const a = document.querySelector('#rs-form input[name=action]:checked');
+  if (a) {
+    document.getElementById('rs-opt-import').hidden = a.value !== 'import';
+    document.getElementById('rs-note-import').hidden = a.value !== 'import';
+    document.getElementById('rs-opt-reset').hidden = a.value !== 'reset';
+    document.getElementById('rs-go').classList.toggle('danger', a.value === 'reset' || a.value === 'import');
+  }
+}
+rsUpdate();
+{% endif %}
 </script>
 {% endif %}
 <script src="{{ url_for('static', filename='suggest.js') }}"></script>

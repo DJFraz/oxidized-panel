@@ -30,7 +30,12 @@ devices and documentation addresses.
 * Search the latest config of every device for text or a regular expression
 * Compare the configs of two different devices side by side
 * Step-by-step instructions for restoring a saved config to a device (RouterOS, EdgeOS and UFiber OLT,
-  EdgeSwitch, airOS, and general steps for any other model)
+  EdgeSwitch, airOS, and general steps for any other model), filled in with the device's address and file
+* RouterOS: the panel can send any saved version back to the router itself (upload only, dry run, import, or a
+  full reset and restore), with the command account
+* Backup health: a warning when a device has had no good backup for too long
+* Config checks: rules each device's config must (or must not) contain, by model, group or tag, with the devices
+  that fail them
 
 **Devices and credentials**
 * Devices from LibreNMS, added in the panel (one at a time with a connection test, or by CSV import), or from
@@ -43,12 +48,13 @@ devices and documentation addresses.
 **Running commands**
 * Run commands over SSH on many devices at once, with output per device
 * Saved command presets, parallel runs, stop at the first error, and a backup afterwards
+* Scheduled presets: run daily or weekly on the devices with a given tag, group or model
 * A separate write-capable command account, so the backup login can stay read-only
 * Job history: who ran what, on which devices, and every device's output
 
 **Notifications and offsite copies**
-* Email, Telegram, chat webhook and Uptime Kuma alerts when a backup fails, works again, or a config changes (with
-  the diff, in email and Telegram)
+* Email, Telegram, chat webhook and Uptime Kuma alerts when a backup fails, works again, goes stale, a config
+  changes (with the diff, in email and Telegram) or fails a config check, and when a scheduled run has errors
 * Push the whole history to a private GitHub, GitLab or Gitea repository, with file extensions per model (`.rsc`
   for RouterOS, and so on) so configs are highlighted
 

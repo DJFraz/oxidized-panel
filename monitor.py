@@ -18,6 +18,7 @@ from urllib.parse import urlsplit, urlunsplit
 import requests
 
 import core
+import health
 
 MON_FILE = os.path.join(core.DATA_DIR, "monitor.json")
 INTERVAL = int(os.environ.get("PANEL_MONITOR_INTERVAL", "60"))
@@ -79,6 +80,21 @@ def cycle(send=True):
                 elif _bad(prev) and s == "success" and n["events"]["recover"]:
                     events.append({"kind": "recover", "device": name, "text": f"{name}: backup works again"})
             mon["status"][name] = s
+        try:
+            h = health.record(nodes)
+            gone_stale = health.new_stale(health.stale(nodes, st, h))
+            if n["events"].get("stale", True):
+                hours = health.stale_hours(st)
+                events += [{"kind": "stale", "device": d,
+                            "text": f"{d}: no good backup for over {health.age_text(hours)}"} for d in gone_stale]
+            checks = health.run_checks(nodes, st)
+            failed = health.new_check_failures(checks)
+            if n["events"].get("check", True):
+                names = {r["id"]: r["name"] for r in st.get("checks", [])}
+                events += [{"kind": "check", "device": d, "text": f"{d}: fails config check \"{names.get(r, r)}\""}
+                           for d, r in failed]
+        except Exception as e:  # noqa: BLE001 - health checks must never stop the monitor
+            mon["last_error"] = f"Backup health check failed: {e}"
 
     for repo in core.repos():
         rn = os.path.basename(repo)
@@ -138,6 +154,9 @@ def render(events):
     fails = [e for e in events if e["kind"] == "fail"]
     recov = [e for e in events if e["kind"] == "recover"]
     changes = [e for e in events if e["kind"] == "change"]
+    stale = [e for e in events if e["kind"] == "stale"]
+    checks = [e for e in events if e["kind"] == "check"]
+    jobs = [e for e in events if e["kind"] == "job"]
     parts = []
     if fails:
         parts.append(f"{len(fails)} failed")
@@ -145,9 +164,17 @@ def render(events):
         parts.append(f"{len(recov)} recovered")
     if changes:
         parts.append(f"{len(changes)} changed")
+    if stale:
+        parts.append(f"{len(stale)} without a recent backup")
+    if checks:
+        parts.append(f"{len(checks)} failing config checks")
+    if jobs:
+        parts.append(f"{len(jobs)} scheduled job problem{'s' if len(jobs) != 1 else ''}")
     subject = "Oxidized: " + ", ".join(parts)
     body = []
-    for title, group in (("Backups failing", fails), ("Backups working again", recov), ("Config changes", changes)):
+    for title, group in (("Backups failing", fails), ("Backups working again", recov),
+                         ("No good backup recently", stale), ("Config checks failing", checks),
+                         ("Scheduled jobs", jobs), ("Config changes", changes)):
         if group:
             body.append(f"== {title} ==")
             body.extend(e["text"] for e in group)
@@ -251,6 +278,28 @@ def send_test(n):
                 "This is a test from the Oxidized Panel. If you can read it, notifications work.")
 
 
+def _run_schedules():
+    import schedules           # imported here: schedules imports runner, which imports core
+    try:
+        nodes = core.ox_nodes_raw()
+    except Exception:  # noqa: BLE001 - Oxidized down: run later, while the run is still due
+        return []
+
+    def alert(text):
+        st = core.load_state()
+        n = st["notify"]
+        m = load_mon()
+        if n["events"].get("job", True):
+            try:
+                sent = send_events(n, [{"kind": "job", "device": "", "text": text}])
+                m["log"].append({"at": _now(), "events": [text], "sent_to": sent})
+            except Exception as e:  # noqa: BLE001
+                m["log"].append({"at": _now(), "events": [text], "error": str(e)})
+                m["last_error"] = f"Sending the notification failed: {e}"
+            save_mon(m)
+    return schedules.run_due(nodes, alert)
+
+
 def start_background():
     def loop():
         time.sleep(10)
@@ -266,6 +315,15 @@ def start_background():
                 ghsync.sync_if_needed()
             except Exception:  # noqa: BLE001, S110 - the result is recorded on the GitHub page
                 pass
+            try:
+                _run_schedules()
+            except Exception as e:  # noqa: BLE001
+                try:
+                    m = load_mon()
+                    m["last_error"] = f"Scheduled jobs: {e}"
+                    save_mon(m)
+                except Exception:  # noqa: BLE001, S110
+                    pass
             try:
                 cycle()
             except Exception as e:  # noqa: BLE001 - keep the monitor alive

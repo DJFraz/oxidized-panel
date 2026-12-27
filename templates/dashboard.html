@@ -32,6 +32,10 @@
   </div>
 </div>
 
+{% if n_stale or n_check %}
+<div class="flash error">{% if n_stale %}{{ n_stale }} device{{ 's have' if n_stale != 1 else ' has' }} had no good backup recently{% endif %}{% if n_stale and n_check %}; {% endif %}{% if n_check %}{{ n_check }} device{{ 's fail' if n_check != 1 else ' fails' }} a config check{% endif %}.
+  <a href="{{ url_for('health_page') }}">See Backup health</a>.</div>
+{% endif %}
 {% if problems %}
 <div class="flash error">Setup check: {{ problems|length }} problem{{ 's' if problems|length > 1 }} with Oxidized's setup
   stop{{ 's' if problems|length == 1 }} the panel from working fully. <a href="{{ url_for('service') }}">See them on the Service page</a>.</div>
