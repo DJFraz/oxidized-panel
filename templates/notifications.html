@@ -87,7 +87,7 @@ starts only notes how things are, so it never sends anything.</p>
       <label>Bot token {% if n.telegram.token %}<span class="muted">(set; blank keeps it)</span>{% endif %}
         <input type="password" name="telegram_token" autocomplete="new-password" placeholder="123456789:ABC-def…"></label>
       <label>Chat ID <input name="telegram_chat_id" value="{{ n.telegram.chat_id }}" placeholder="-1001234567890 or 123456789"></label>
-      <div class="field"><label>&nbsp;<button type="submit" form="tgfind" class="block">Find chat ID</button></label></div>
+      <div class="field btn-field"><label><span class="spacer" aria-hidden="true">&nbsp;</span><button type="submit" form="tgfind" class="block">Find chat ID</button></label></div>
     </div>
     <p class="muted help">Long diffs are cut to fit Telegram's 4096-character limit.</p>
   </div>

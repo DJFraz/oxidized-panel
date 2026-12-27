@@ -246,6 +246,9 @@ pre.notes { white-space: pre-wrap; max-height: 420px; overflow: auto; background
   input, select, textarea { font-size: 16px; }
   .card { padding-left: 14px; padding-right: 14px; }
   td.end, .nowrap { white-space: nowrap; }
+  /* a button that sits beside a field on wide screens: no blank label line above it once fields stack */
+  .form-grid .btn-field .spacer { display: none; }
+  .form-grid .btn-field { margin-bottom: 10px; }
   .seg.tabs { flex-wrap: wrap; height: auto; }
 
   /* Devices: each device becomes a two-line row (name, status / model, group, last run, tags) */
@@ -331,6 +334,7 @@ dialog.modal footer .row { margin: 0; }
 
 .fld { position: relative; padding-left: 10px; margin-bottom: 10px; border-left: 3px solid transparent; transition: border-color .12s; }
 .fld[hidden] { display: none; }
+.fld-pad { padding-left: 13px; }  /* lines up with .fld fields (10px padding + 3px marker) */
 .fld.changed { border-left-color: var(--accent); }
 .fld.cleared input { text-decoration: line-through; opacity: .55; }
 .fld .clr { position: absolute; right: 0; top: -2px; border: 0; background: none; padding: 0 2px; font-size: 12px;
