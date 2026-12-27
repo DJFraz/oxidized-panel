@@ -264,16 +264,85 @@ def locate(name, group=None):
     return None, None
 
 
+def _when(iso):
+    """A git ISO date as a comparable UTC timestamp (0 when missing or unreadable)."""
+    try:
+        return datetime.datetime.fromisoformat(iso).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _file_group(repo, path):
+    """The group a config file belongs to: its folder (one repository for all groups) or, with a repository per
+    group, the repository's name; "" for a file outside any group."""
+    if "/" in path:
+        return path.rsplit("/", 1)[0]
+    base = os.path.basename(repo)[:-4]
+    return base if len(repos()) > 1 else ""
+
+
+def locate_all(name, group=None, others=()):
+    """Every file in git that has held this device's config, newest home first: [(repo, path)].
+
+    Oxidized stores a device in a group as group/name (or in the group's own repository) and never moves a file,
+    so after a group change the old versions stay in the old file. The first entry is the file for the current
+    group if it has a backup yet, else the most recently changed one. others: the groups of other listed devices
+    with the same name; when there are any, an old file could be either's, so only this group's own file counts."""
+    found = []
+    for repo in repos():
+        out = git(repo, "log", "--format=", "--name-only").stdout
+        for p in dict.fromkeys(x.strip() for x in out.splitlines()):
+            if p and p.rsplit("/", 1)[-1] == name:
+                found.append((repo, p))
+    if not found:
+        return []
+    mine = {(r, p) for r, p in found
+            if (p == f"{group}/{name}") or (p == name and (not group or os.path.basename(r) == f"{group}.git"
+                                                         or len(repos()) == 1))}
+    if others:       # another listed device has this name too: an old file could be either's, so use only our own
+        found = [f for f in found if f in mine]
+    last = {f: _when(git(f[0], "log", "-1", "--format=%cI", "--", f[1]).stdout.strip()) for f in found}
+    found.sort(key=lambda f: last[f], reverse=True)
+    found.sort(key=lambda f: f not in mine or git(f[0], "cat-file", "-e", f"HEAD:{f[1]}").returncode != 0)
+    return found
+
+
+def history_all(locs, limit=200):
+    """History across all of a device's files (locate_all), newest first; each row also has repo, path and
+    group (the group it was saved under)."""
+    rows, seen = [], set()
+    for repo, path in locs:
+        for r in history(repo, path, limit):
+            if r["oid"] in seen:      # the same commit reached through a second file or repository: list it once
+                continue
+            seen.add(r["oid"])
+            r.update(repo=repo, path=path, group=_file_group(repo, path))
+            rows.append(r)
+    rows.sort(key=lambda r: _when(r["iso"]), reverse=True)
+    return rows[:limit]
+
+
+def version_file(locs, oid):
+    """(repo, path) of the device file that commit oid saved, or (None, None) if it saved none of them."""
+    for repo, path in locs:
+        if git(repo, "cat-file", "-e", f"{oid}^{{commit}}").returncode == 0:
+            touched = git(repo, "show", "--format=", "--name-only", oid).stdout.splitlines()
+            if path in touched:
+                return repo, path
+    return None, None
+
+
 def split_full(full):
     return full.split("/")[-1], (full.split("/")[0] if "/" in full else None)
 
 
 def history(repo, path, limit=200):
-    out = git(repo, "log", f"-{limit}", "--format=%H%x09%aI%x09%s", "--", path).stdout
+    # --diff-filter=AMRCT (not D): a commit that removed the file (a left-behind file cleaned up on Changes) is no version
+    out = git(repo, "log", f"-{limit}", "--diff-filter=AMRCT", "--format=%H%x09%aI%x09%s", "--", path).stdout
     rows = []
     for line in out.splitlines():
         oid, date, subject = (line.split("\t", 2) + ["", ""])[:3]
-        rows.append({"oid": oid, "short": oid[:8], "date": local_time(date), "subject": subject})
+        rows.append({"oid": oid, "short": oid[:8], "date": local_time(date), "iso": date, "subject": subject})
     return rows
 
 

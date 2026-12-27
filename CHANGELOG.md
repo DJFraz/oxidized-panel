@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A device moved to another group keeps its history. Oxidized saves it in a new file under the new group and leaves the
+  old one; the device page now shows versions from both (with the group each was saved under), shows the last config
+  from the old group until the first backup in the new one, and "what changed" compares across the move. Where two
+  listed devices share a name, each shows only its own group's file.
 - Fixed: opening a device in a group from Extra devices (or from the unknown-model notice) said "Oxidized doesn't
   list this device"; it now opens the device's page.
 - Phones: the sidebar becomes a bar at the top with a Menu button; the Devices list shows each device on two lines;

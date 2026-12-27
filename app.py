@@ -700,6 +700,21 @@ def action_reload():
     return redirect(url_for("dashboard"))
 
 
+def _same_name_groups(nodes, name, me=None):
+    """Groups of the other listed devices called `name`: their config files are theirs, not this device's."""
+    return [x.get("group") for x in nodes if x.get("name") == name and x is not me]
+
+
+def _device_files(name, group):
+    """This device's config files in git (core.locate_all), using Oxidized's list when it answers."""
+    try:
+        nodes = core.ox_nodes_raw()
+    except Exception:  # noqa: BLE001 - without the list, every file with this name counts
+        nodes = []
+    me = next((x for x in nodes if x.get("name") == name and (x.get("group") or None) == (group or None)), None)
+    return core.locate_all(name, group, _same_name_groups(nodes, name, me))
+
+
 @app.route("/node/<path:full>")
 @require("viewer")
 def node(full):
@@ -712,9 +727,16 @@ def node(full):
         if len(same) == 1:
             return redirect(url_for("node", full=same[0]["_full"]))
     name, group = (n["name"], n.get("group")) if n else core.split_full(full)
-    repo, path = core.locate(name, group)
-    versions = core.history(repo, path) if repo else []
-    current = core.git(repo, "show", f"HEAD:{path}").stdout if repo else ""
+    locs = core.locate_all(name, group, _same_name_groups(nodes.values(), name, n))
+    versions = core.history_all(locs)
+    repo = path = None
+    current, saved_in = "", None
+    if versions:      # newest saved version, wherever it is (after a group change: the old group's file until
+        v = versions[0]   # the first backup in the new one)
+        repo, path = v["repo"], v["path"]
+        current = core.git(repo, "show", f"{v['oid']}:{path}").stdout
+        if n is not None and (v["group"] or "") != (group or ""):
+            saved_in = v["group"] or "no group"
     st = core.load_state()
     ov = dict(st["overrides"].get(core.override_key(st, name), {}))
     ov["has_password"] = bool(ov.pop("password", None))
@@ -730,7 +752,8 @@ def node(full):
                            tags=core.tags_by_name().get(name, []), tag_items=core.tag_items(),
                            model_items=_model_items(), model_now=model_now, model_default=model_default,
                            model_known=oxmodels.is_known(model_now) if model_now else True,
-                           have_repo=bool(repo), ov=ov, using_panel=core.source_is_panel(cfg))
+                           have_repo=bool(repo), saved_in=saved_in,
+                           moved=len({v["group"] for v in versions}) > 1, ov=ov, using_panel=core.source_is_panel(cfg))
 
 
 @app.post("/node-settings/<path:name>")
@@ -812,7 +835,7 @@ def node_settings(name):
 def node_version(full):
     oid = check_oid(request.args.get("oid"))
     name, group = core.split_full(full)
-    repo, path = core.locate(name, group)
+    repo, path = core.version_file(_device_files(name, group), oid)
     if not repo:
         abort(404)
     text = core.git(repo, "show", f"{oid}:{path}").stdout
@@ -837,24 +860,37 @@ def diff_lines(text):
 @require("viewer")
 def node_diff(full):
     name, group = core.split_full(full)
-    repo, path = core.locate(name, group)
+    locs = _device_files(name, group)
+    new = check_oid(request.args.get("new"))
+    repo, path = core.version_file(locs, new)
     if not repo:
         abort(404)
-    new = check_oid(request.args.get("new"))
     old = request.args.get("old")
     if old:
         old = check_oid(old)
-    else:                                # the version of this device's file before `new`, not just the commit before
-        prev = core.git(repo, "rev-list", "-n", "2", new, "--", path).stdout.split()
-        old = prev[1] if len(prev) > 1 else None
-    if old:
-        out = core.git(repo, "diff", "--no-color", "-U4", old, new, "--", path)
+        orepo, opath = core.version_file(locs, old)
+        if not orepo:
+            abort(404)
+    else:            # the device's version before `new`, across a group change too, not just the commit before
+        hist = core.history_all(locs, limit=100000)
+        idx = next((i for i, v in enumerate(hist) if v["oid"] == new and v["path"] == path), None)
+        prev = hist[idx + 1] if idx is not None and idx + 1 < len(hist) else None
+        old, orepo, opath = (prev["oid"], prev["repo"], prev["path"]) if prev else (None, None, None)
+    if old and orepo == repo:
+        out = core.git(repo, "diff", "--no-color", "-U4", f"{old}:{opath}", f"{new}:{path}")
+        text = out.stdout or out.stderr
+        title = f"{old[:8]} → {new[:8]}"
+    elif old:        # the two versions are in different repositories (one repository per group)
+        a = core.git(orepo, "show", f"{old}:{opath}").stdout.splitlines()
+        b = core.git(repo, "show", f"{new}:{path}").stdout.splitlines()
+        text = "\n".join(difflib.unified_diff(a, b, opath, path, lineterm="", n=4))
         title = f"{old[:8]} → {new[:8]}"
     else:                                # the device's first version: everything is new
-        out = core.git(repo, "show", "--no-color", "--format=", "-U4", new, "--", path)
+        text = core.git(repo, "show", "--no-color", "--format=", "-U4", new, "--", path).stdout
         title = f"first version {new[:8]}"
-    return render_template("diff.html", full=full, name=name, title=title,
-                           lines=diff_lines(out.stdout or out.stderr))
+    if old and opath != path:
+        title += f" (moved from {core._file_group(orepo, opath) or 'no group'} to {core._file_group(repo, path) or 'no group'})"
+    return render_template("diff.html", full=full, name=name, title=title, lines=diff_lines(text))
 
 
 @app.route("/compare")
@@ -867,8 +903,8 @@ def compare():
         texts = []
         for full in (a, b):
             name, group = core.split_full(full)
-            repo, path = core.locate(name, group)
-            texts.append(core.git(repo, "show", f"HEAD:{path}").stdout if repo else "")
+            hist = core.history_all(_device_files(name, group), limit=1)
+            texts.append(core.git(hist[0]["repo"], "show", f"{hist[0]['oid']}:{hist[0]['path']}").stdout if hist else "")
         lines = diff_lines("\n".join(difflib.unified_diff(texts[0].splitlines(), texts[1].splitlines(),
                                                            a, b, lineterm="", n=3)))
     return render_template("compare.html", nodes=nodes, a=a, b=b, lines=lines)

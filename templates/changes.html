@@ -17,8 +17,9 @@
 
 {% if orphans %}
 <h2 id="leftover">Files with no current device ({{ orphans|length }})</h2>
-<p class="muted">Oxidized never deletes a backup file. When a device is renamed or removed, its old file stays behind
-  and looks like a current backup. These files belong to no current device. Removing one only takes it out of the
+<p class="muted">Oxidized never deletes a backup file. When a device is renamed, moved to another group or removed, its old file stays behind
+  and looks like a current backup. These files belong to no current device. A device moved to another group still
+  shows its earlier versions from the old file on its own page, before and after the old file is removed here. Removing one only takes it out of the
   current set: its history stays in git and every earlier version can still be viewed and restored. A device that's
   only switched off for now shows up here too, so check before removing.</p>
 <form method="post" action="{{ url_for('remove_files') }}">

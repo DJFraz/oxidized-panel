@@ -35,6 +35,11 @@
 <div class="flash error">Oxidized doesn't list this device right now. Showing what's saved in git.</div>
 {% endif %}
 
+{% if saved_in %}
+<div class="flash ok">This device is now in group <b>{{ n.group or 'none' }}</b> and hasn't been backed up there yet,
+  so this is the newest config saved under <b>{{ saved_in }}</b>. Its next backup goes under the new group.</div>
+{% endif %}
+
 {% if not model_known %}
 <div class="flash error">Oxidized has no model called <b>{{ model_now }}</b>, so it skips this device. Set the model
   below{% if can('admin') %} (Device-specific settings){% endif %}, or map this OS to a model on Source &amp; filters.</div>
@@ -64,7 +69,8 @@
       </div>
       <div class="field">
         <label>Group <input name="group" value="{{ ov.group or '' }}"></label>
-        <p class="muted help">Puts the device in an Oxidized group, e.g. to use that group's login.</p>
+        <p class="muted help">Puts the device in an Oxidized group, e.g. to use that group's login. Oxidized saves the
+          next backup in a new file under the new group and leaves the old one; the panel still shows the whole history.</p>
       </div>
       <div class="field">
         <label>Tags <input name="tags" value="{{ ov.tags_text }}" placeholder="e.g. north-site, core"></label>
@@ -116,7 +122,7 @@
   <p class="muted">Only one version is saved so far. Versions are added when the config changes; then you can compare them here.</p>
   {% endif %}
   <table>
-    <thead><tr>{% if multi %}<th>Old</th><th>New</th>{% endif %}<th>Date</th><th>Version</th><th></th></tr></thead>
+    <thead><tr>{% if multi %}<th>Old</th><th>New</th>{% endif %}<th>Date</th><th>Version</th>{% if moved %}<th title="The group the version was saved under">Group</th>{% endif %}<th></th></tr></thead>
     <tbody>
     {% for v in versions %}
     <tr>
@@ -126,6 +132,7 @@
       {% endif %}
       <td>{{ v.date }}</td>
       <td><code>{{ v.short }}</code></td>
+      {% if moved %}<td>{{ v.group or '—' }}</td>{% endif %}
       <td>
         <a href="{{ url_for('node_version', full=full, oid=v.oid) }}">view</a> ·
         {% if not loop.last %}<a href="{{ url_for('node_diff', full=full, new=v.oid) }}">what changed</a> ·{% endif %}
