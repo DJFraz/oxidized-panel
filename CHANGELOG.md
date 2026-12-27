@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Restore guides: every command box has the same width and spacing, and a Copy button.
 - RouterOS restore guide: check the file first with a dry run; full restore keeps the router's users and passwords
   (`keep-users=yes`), so a router whose default password is on its label can still be logged into; an import that
   stops on a line carries on with `from-line`; the 2-minute limit on `run-after-reset` scripts.

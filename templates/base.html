@@ -109,6 +109,17 @@ for (const tb of document.querySelectorAll('main table:not(.no-wrap)')) {
 }
 </script>
 <script>
+// Command boxes (<pre class="cmd">, restore guides and Update page) get a Copy button in the corner.
+document.querySelectorAll('pre.cmd').forEach((pre, i) => {
+  if (pre.parentElement.classList.contains('cmdbox')) return;
+  if (!pre.id) pre.id = 'cmd-' + i;
+  const box = document.createElement('div'); box.className = 'cmdbox';
+  pre.parentNode.insertBefore(box, pre); box.appendChild(pre);
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'copy-cmd'; b.textContent = 'Copy';
+  b.dataset.copy = pre.id; b.title = 'Copy this command'; box.appendChild(b);
+});
+</script>
+<script>
 // Copy buttons: <button data-copy="element-id">. The clipboard API exists only on HTTPS pages and localhost, so
 // on plain http:// fall back to the older copy command; if the browser refuses that too, leave the text selected.
 document.addEventListener('click', async (e) => {

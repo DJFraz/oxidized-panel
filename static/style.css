@@ -429,7 +429,18 @@ details.card.group.problem { border-left: 3px solid var(--bad); }
 .restore h3 { margin-top: 16px; }
 .restore .warn-card ul { margin-bottom: 0; }
 pre.cmd { background: var(--code-bg); color: var(--code-ink); border: 1px solid var(--line); border-radius: 8px;
-  padding: 9px 12px; margin: 6px 0; overflow-x: auto; white-space: pre; font-size: 12.5px; }
+  padding: 10px 12px; margin: 8px 0 10px; overflow-x: auto; white-space: pre; font-size: 12.5px; line-height: 1.5; }
+/* every command box the same: same left edge as the step text, same spacing, Copy button in the corner */
+.cmdbox { position: relative; margin: 8px 0 10px; }
+.cmdbox pre.cmd { margin: 0; padding-right: 72px; min-height: 40px; }
+.restore .cmdbox, .restore pre.cmd { margin-left: 22px; }
+.restore li .cmdbox, .restore li pre.cmd, .restore .cmdbox pre.cmd { margin-left: 0; }
+.copy-cmd { position: absolute; top: 6px; right: 6px; padding: 3px 10px; font-size: 12px; border-radius: 6px;
+  background: #2a3442; color: var(--code-ink); border: 1px solid rgba(255, 255, 255, .22); }
+.copy-cmd:hover { background: #3a4658; }
+@media (max-width: 700px) {   /* long commands wrap inside the box instead of running under the Copy button */
+  .cmdbox pre.cmd { white-space: pre-wrap; overflow-wrap: anywhere; }
+}
 .seg.tabs { margin: 4px 0 6px; }
 dialog.modal.wide { width: min(860px, calc(100vw - 32px)); }
 dialog.modal .dlg { display: flex; flex-direction: column; width: 100%; max-height: calc(100vh - 48px); }

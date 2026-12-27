@@ -514,6 +514,7 @@ class Bal(HTMLParser):
             while s.stack and s.stack.pop() != tag: pass
 h = get("/help/restore", cl=vw); assert "MikroTik RouterOS (.rsc)" in h and "EdgeOS / UFiber OLT" in h and "commit-confirm 10" in h
 assert "keep-users=yes run-after-reset=restore.rsc" in h and "verbose=yes dry-run" in h and "verbose=yes from-line=120" in h
+assert "querySelectorAll('pre.cmd')" in h and "copy-cmd" in h, "command boxes get a Copy button"
 assert "run-after-reset=restore.rsc" in h and "&lt;router-ip&gt;" in h and "Restoring configs" in h
 b = Bal(); b.feed(h); assert not b.err and not b.stack, (b.err[:3], b.stack)
 h = get("/node/default/10.20.0.1", cl=vw)
