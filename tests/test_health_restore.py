@@ -121,7 +121,8 @@ assert "all 2 pass" in h, "both routeros devices have telnet off now"
 assert "1 fail" in h and "core-2" in h and "rename the default admin" in h
 h = get("/node/core/core-2"); assert "Fails 1 config check" in h and "No admin user" in h
 assert "Fails" not in get("/node/core/core-1")
-_h = get("/"); assert "fails a config check" in _h, re.findall(r"flash[^>]*>([^<]*)", _h)
+_h = get("/"); assert 'id="sortsel"' in _h and "function pickSort" in _h, "phone sort control"
+assert "fails a config check" in _h, re.findall(r"flash[^>]*>([^<]*)", _h)
 # editing keeps the position; a bad regex isn't saved
 rid = rules[1]["id"]
 post("/health", {"action": "save_check", "id": rid, "name": "No admin user", "kind": "absent", "pattern": "add name=root",
@@ -215,7 +216,7 @@ assert 'value="stale"' in get("/notifications") and "Send a sample" in get("/not
 monitor.send_events = lambda n, ev: sent.append(ev) or ["test"]
 subj, short, _full = monitor.render([{"kind": "stale", "device": "x", "text": "x: no good backup"},
                                      {"kind": "check", "device": "x", "text": "x: fails"}])
-assert "without a recent backup" in subj and "failing config checks" in subj and "== Config checks failing ==" in short
+assert "without a recent backup" in subj and "1 failing config check" in subj and "checks" not in subj and "== Config checks failing ==" in short
 
 # ---------- 5. schedules
 class F(dict):

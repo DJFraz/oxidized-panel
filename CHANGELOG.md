@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Devices on a phone: a Sort by control (name, group, tags, model, status, last run, time taken), remembered like
+  the desktop column sort.
+- Notifications: a stale backup message gives the last good backup's date and the last attempt's result; a
+  failing config check includes the check's note; a scheduled run's message names the job. With the panel's
+  address set (Notifications page), every message links to the device, change or job. The Notifications page can
+  send a sample of each kind of message.
+- EdgeOS and UFiber OLTs: backups no longer stop after `show version` on devices with a long hostname. The panel
+  adds a small model file that gives Oxidized's EdgeOS model a wide terminal (Settings, Device fixes; on by
+  default; an existing edgeos.rb of your own is left alone).
 - Backup health page: devices with no good backup for a set time (48 hours by default), shown on Devices and sent
   as a notification.
 - Config checks: rules that each device's current config must or must not contain (plain text or a regular

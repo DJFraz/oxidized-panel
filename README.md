@@ -55,7 +55,8 @@ devices and documentation addresses.
 
 **Notifications and offsite copies**
 * Email, Telegram, chat webhook and Uptime Kuma alerts when a backup fails, works again, goes stale, a config
-  changes (with the diff, in email and Telegram) or fails a config check, and when a scheduled run has errors
+  changes (with the diff, in email and Telegram) or fails a config check, and when a scheduled run has errors; each
+  message can link to the device or job, and a sample of each kind can be sent from the Notifications page
 * Push the whole history to a private GitHub, GitLab or Gitea repository, with file extensions per model (`.rsc`
   for RouterOS, and so on) so configs are highlighted
 

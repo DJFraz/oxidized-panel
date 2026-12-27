@@ -206,7 +206,7 @@ def render(events):
     if stale:
         parts.append(f"{len(stale)} without a recent backup")
     if checks:
-        parts.append(f"{len(checks)} failing config checks")
+        parts.append(f"{len(checks)} failing config check{'s' if len(checks) != 1 else ''}")
     if jobs:
         parts.append(f"{len(jobs)} scheduled job problem{'s' if len(jobs) != 1 else ''}")
     subject = "Oxidized: " + ", ".join(parts)

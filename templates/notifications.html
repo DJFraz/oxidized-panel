@@ -38,7 +38,7 @@ starts only notes how things are, so it never sends anything.</p>
       <label class="check"><input type="checkbox" name="ev_fail" value="1" {{ 'checked' if n.events.fail }}> A device's backup starts failing</label>
       <label class="check"><input type="checkbox" name="ev_recover" value="1" {{ 'checked' if n.events.recover }}> A failing backup works again</label>
       <label class="check"><input type="checkbox" name="ev_change" value="1" {{ 'checked' if n.events.change }}> A device's config changed</label>
-      <label class="check"><input type="checkbox" name="ev_stale" value="1" {{ 'checked' if n.events.get('stale', true) }}> A device has had no good backup for too long (set on <a href="{{ url_for('health_page') }}">Backup health</a>)</label>
+      <label class="check"><input type="checkbox" name="ev_stale" value="1" {{ 'checked' if n.events.get('stale', true) }}> A device has had no good backup for too long (the limit is on the Backup health page)</label>
       <label class="check"><input type="checkbox" name="ev_check" value="1" {{ 'checked' if n.events.get('check', true) }}> A device starts failing a config check</label>
       <label class="check"><input type="checkbox" name="ev_job" value="1" {{ 'checked' if n.events.get('job', true) }}> A scheduled command run has errors</label>
       <label class="check"><input type="checkbox" name="include_diff" value="1" {{ 'checked' if n.include_diff }}> Show what changed (the diff) in emails and Telegram messages</label>
