@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: opening a device in a group from Extra devices (or from the unknown-model notice) said "Oxidized doesn't
+  list this device"; it now opens the device's page.
 - Phones: the sidebar becomes a bar at the top with a Menu button; the Devices list shows each device on two lines;
   wide tables scroll inside their own box instead of widening the page; fields no longer make the phone zoom in.
 - GitHub backup: Cambium (`cambium`, PMP 450) configs get the `.cfg` extension by default.

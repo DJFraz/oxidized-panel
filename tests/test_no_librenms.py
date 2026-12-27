@@ -29,7 +29,7 @@ assert not core.load_state()["librenms_url"]
 for url in ["/", "/changes", "/search?q=identity", "/compare", "/commands", "/jobs", "/source", "/credentials",
             "/notifications", "/github", "/settings", "/raw", "/service", "/users", "/audit", "/help/restore",
             "/node/10.20.0.1", "/nodes-status.json"]:
-    r = c.get(url); assert r.status_code == 200, (url, r.status_code)
+    r = c.get(url, follow_redirects=True); assert r.status_code == 200, (url, r.status_code)
 h = c.get("/inventory").get_data(as_text=True)
 assert "LibreNMS URL and token are not set" in h, "inventory explains it needs LibreNMS"
 assert "identity" in c.get("/search?q=identity").get_data(as_text=True)

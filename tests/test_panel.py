@@ -224,6 +224,9 @@ post("/source", {"form": "rules", "include_groups": ["Network Devices"], "exclud
 assert any("wrong format" in m for _, m in flashes())
 h = get("/source"); assert "5 backed up, 1 skipped" in h and ">extra</span>" in h, re.findall(r"\d+ backed up[^<]*", h)
 post("/node-settings/10.255.0.2", {"username": "devuser", "password": "devpw", "enable": "en-secret", "ssh_port": str(SSHP), "group": ""})
+# a link with only the name (Extra devices) goes to the device's group/name page, not "Oxidized doesn't list"
+r = c.get("/node/10.20.0.1"); assert r.status_code == 302 and r.headers["Location"].endswith("/node/default/10.20.0.1"), r.headers.get("Location")
+assert "doesn't list this device" not in get("/node/default/10.20.0.1")
 h = get("/node/10.255.0.2"); assert "devpw" not in h and "en-secret" not in h and "(set; blank keeps it)" in h and str(SSHP) in h
 post("/node-settings/10.255.0.2", {"username": "devuser", "ssh_port": "99999"}); assert any("between" in m for _, m in flashes())
 post("/source/point", {"target": "panel"})

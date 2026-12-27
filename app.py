@@ -705,6 +705,12 @@ def action_reload():
 def node(full):
     nodes = {n["_full"]: n for n in nodes_or_flash()}
     n = nodes.get(full)
+    if n is None and "/" not in full:
+        # A link that only knows the name (Extra devices, the unknown-model notice): Oxidized lists a device in a
+        # group as "group/name", so go to that device's page if exactly one listed device has this name.
+        same = [x for x in nodes.values() if x.get("name") == full]
+        if len(same) == 1:
+            return redirect(url_for("node", full=same[0]["_full"]))
     name, group = (n["name"], n.get("group")) if n else core.split_full(full)
     repo, path = core.locate(name, group)
     versions = core.history(repo, path) if repo else []
