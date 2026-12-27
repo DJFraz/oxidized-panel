@@ -143,4 +143,5 @@ post({"action":"disable"}); assert not core.load_state()["github_auto"] and "pus
 assert ghsync.sync_if_needed() is None
 post({"action":"genkey"}); assert re.search(r'id="pub">([^<]+)<', page()).group(1)!=pub
 assert len(GITCALLS) > 20, len(GITCALLS)
+assert ghsync.ext_for_model("Cambium", ghsync.EXTENSIONS, ".txt") == ".cfg", "Cambium PMP 450 configs are .cfg files"
 print("GITHUB TESTS PASSED")

@@ -28,7 +28,8 @@ GH_KEY = os.path.join(core.OX_DIR, ".ssh", "github")
 KNOWN_HOSTS = os.path.join(core.DATA_DIR, "known_hosts")
 NAMES_FILE = os.path.join(core.DATA_DIR, "github-export.names.json")
 EXTENSIONS = {"routeros": ".rsc", "junos": ".conf", "ios": ".cfg", "iosxe": ".cfg", "nxos": ".cfg",
-              "eos": ".cfg", "edgeos": ".txt", "vyos": ".txt", "fortios": ".conf", "procurve": ".cfg"}
+              "eos": ".cfg", "edgeos": ".txt", "vyos": ".txt", "fortios": ".conf", "procurve": ".cfg",
+              "cambium": ".cfg"}
 DEFAULT_EXT = ".txt"
 EXT_RE = re.compile(r"^(\.[A-Za-z0-9_-]{1,10})?$")
 _lock = threading.Lock()

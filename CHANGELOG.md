@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- GitHub backup: Cambium (`cambium`, PMP 450) configs get the `.cfg` extension by default.
+
 ## 1.1.1 (2026-12-25)
 
 - The panel image is built on Alpine instead of Debian: 190 MB instead of 416 MB, with far fewer known issues in
