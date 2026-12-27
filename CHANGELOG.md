@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 1.2.0 (2026-12-26)
 
 - **Phones.** The sidebar becomes a bar at the top with a Menu button; the Devices list shows each device on two
