@@ -1,10 +1,12 @@
-"""Scheduled command jobs: a saved preset can run by itself, daily or weekly at a set time (the panel's time zone),
-on the devices that match its tags, groups, models or names at that moment. The monitor loop calls run_due().
+"""Scheduled command jobs: a saved preset can run by itself every few hours, daily, on chosen days of the week or
+monthly (the panel's time zone), on the devices that match its tags, groups, models or names at that moment. The
+monitor loop calls run_due().
 
-A schedule is kept on its preset: {"every": "daily"|"weekly", "time": "HH:MM", "day": 0-6 (Monday = 0),
-"tags": [], "groups": [], "models": [], "names": [], "threads": 5, "timeout": 30, "alert": True,
-"last_run": epoch, "last_job": id}. A run that was missed while the panel was down happens once when it's back,
-if it's less than a day late.
+A schedule is kept on its preset: {"every": "hourly"|"daily"|"weekly"|"monthly", "times": ["HH:MM", ...] (daily,
+weekly, monthly), "hours": 1-12 and "minute": 0-59 (hourly: every N hours from midnight), "days": [0-6] (weekly,
+Monday = 0), "mday": 1-28 or 0 for the last day (monthly), "tags": [], "groups": [], "models": [], "names": [],
+"threads": 5, "timeout": 30, "alert": True, "last_run": epoch, "last_job": id}. A run that was missed while the
+panel was down happens once when it's back, if it's less than a day late.
 """
 
 import datetime
@@ -18,37 +20,128 @@ DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sun
 LATE_LIMIT = 24 * 3600
 
 
+EVERY = {"hourly": "Every few hours", "daily": "Every day", "weekly": "On chosen days",
+         "monthly": "Once a month"}
+HOUR_STEPS = (1, 2, 3, 4, 6, 8, 12)
+
+
+def normalize(s):
+    """The schedule in the current form. Schedules saved by earlier 1.3 builds had one "time" and one "day"."""
+    if not s:
+        return s
+    s = dict(s)
+    if "times" not in s:
+        s["times"] = [s["time"]] if s.get("time") else ["03:00"]
+    if s.get("every") == "weekly" and "days" not in s:
+        s["days"] = [int(s.get("day", 0))]
+    s.setdefault("days", [])
+    s.setdefault("hours", 1)
+    s.setdefault("minute", 0)
+    s.setdefault("mday", 1)
+    for k in ("tags", "groups", "models", "names"):
+        s.setdefault(k, [])
+    return s
+
+
+def day_times(s):
+    """["HH:MM", ...] on a day the schedule runs, sorted."""
+    s = normalize(s)
+    if s["every"] == "hourly":
+        return [f"{h:02d}:{s['minute']:02d}" for h in range(0, 24, s["hours"])]
+    return sorted(s["times"])
+
+
+def runs_on(s, day):
+    """Whether the schedule runs on this date."""
+    s = normalize(s)
+    if s["every"] == "weekly":
+        return day.weekday() in s["days"]
+    if s["every"] == "monthly":
+        if s["mday"] == 0:                                    # the last day of the month
+            return (day + datetime.timedelta(days=1)).month != day.month
+        return day.day == s["mday"]
+    return True
+
+
+def _times(form_get):
+    raw = [x.strip() for x in re.split(r"[,\s]+", form_get("sched_time", "")) if x.strip()]
+    if not raw:
+        raise ValueError("Enter the time to run as HH:MM, for example 03:30.")
+    out = set()
+    for x in raw:
+        m = TIME_RE.match(x)
+        if not m:
+            raise ValueError(f"{x} isn't a time. Use HH:MM (24-hour), for example 03:30, and commas between "
+                             "several times.")
+        out.add(f"{int(m.group(1)):02d}:{m.group(2)}")
+    if len(out) > 24:
+        raise ValueError("At most 24 times a day.")
+    return sorted(out)
+
+
 def validate(form_get, form_getlist):
     """A schedule from the preset form, or None for "not scheduled". Raises ValueError with a message."""
     every = form_get("sched_every", "off")
-    if every not in ("daily", "weekly"):
+    if every not in EVERY:
         return None
-    m = TIME_RE.match(form_get("sched_time", "").strip())
-    if not m:
-        raise ValueError("Enter the time to run as HH:MM, for example 03:30.")
     try:
-        day = int(form_get("sched_day", "0"))
         threads = int(form_get("sched_threads", "5") or 5)
         timeout = int(form_get("sched_timeout", "30") or 30)
+        hours = int(form_get("sched_hours", "1") or 1)
+        minute = int(form_get("sched_minute", "0") or 0)
+        mday = int(form_get("sched_mday", "1") or 1)
+        days = sorted({int(d) for d in form_getlist("sched_days")})
     except ValueError:
-        raise ValueError("Day, devices at a time and timeout must be numbers.") from None
-    if not 0 <= day <= 6 or not 1 <= threads <= 20 or not 5 <= timeout <= 600:
+        raise ValueError("Devices at a time, timeout, hours, minute and day must be numbers.") from None
+    if not 1 <= threads <= 20 or not 5 <= timeout <= 600:
         raise ValueError("Devices at a time is 1 to 20 and the timeout 5 to 600 seconds.")
+    s = {"every": every, "times": [], "days": [], "hours": 1, "minute": 0, "mday": 1}
+    if every == "hourly":
+        if hours not in HOUR_STEPS or not 0 <= minute <= 59:
+            raise ValueError("Pick how many hours apart, and a minute from 0 to 59.")
+        s.update(hours=hours, minute=minute)
+    else:
+        s["times"] = _times(form_get)
+    if every == "weekly":
+        if not days or any(not 0 <= d <= 6 for d in days):
+            raise ValueError("Tick at least one day of the week.")
+        s["days"] = days
+    if every == "monthly":
+        if not 0 <= mday <= 28:
+            raise ValueError("Pick a day of the month from 1 to 28, or the last day.")
+        s["mday"] = mday
 
     def lst(name):
         return sorted({x.strip() for x in re.split(r"[,\n]+", form_get(name, "")) if x.strip()})[:200]
-    s = {"every": every, "time": f"{int(m.group(1)):02d}:{m.group(2)}", "day": day, "tags": lst("sched_tags"),
-         "groups": lst("sched_groups"), "models": [x.lower() for x in lst("sched_models")], "names": lst("sched_names"),
-         "threads": threads, "timeout": timeout, "alert": bool(form_get("sched_alert"))}
+    s.update(tags=lst("sched_tags"), groups=lst("sched_groups"), models=sorted({x.lower() for x in lst("sched_models")}),
+             names=lst("sched_names"), threads=threads, timeout=timeout, alert=bool(form_get("sched_alert")))
     if not (s["tags"] or s["groups"] or s["models"] or s["names"]):
         raise ValueError("Pick which devices the schedule runs on: tags, groups, models or device names.")
     return s
 
 
+def _join(items):
+    items = list(items)
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
 def describe(s):
     if not s:
         return ""
-    when = f"daily at {s['time']}" if s["every"] == "daily" else f"every {DAYS[s['day']]} at {s['time']}"
+    s = normalize(s)
+    at = "at " + _join(day_times(s))
+    if s["every"] == "hourly":
+        when = ("every hour" if s["hours"] == 1 else f"every {s['hours']} hours") + f" at :{s['minute']:02d}"
+    elif s["every"] == "daily":
+        when = "daily " + at
+    elif s["every"] == "weekly":
+        d = s["days"]
+        names = ("weekdays" if d == [0, 1, 2, 3, 4] else "weekends" if d == [5, 6] else "every day" if len(d) == 7
+                 else _join(DAYS[x] for x in d))
+        when = ("every " if len(d) == 1 else "on ") + names + " " + at if len(d) != 7 else "daily " + at
+    else:
+        when = ("on the last day of each month " if s["mday"] == 0
+                else f"on day {s['mday']} of each month ") + at
     on = []
     for k, label in (("tags", "tag"), ("groups", "group"), ("models", "model"), ("names", "device")):
         if s.get(k):
@@ -56,21 +149,35 @@ def describe(s):
     return when + ", on " + "; ".join(on)
 
 
+def _due_times(s, start_day, step, now):
+    """Due moments (datetime) going backwards (step -1) or forwards (+1) from start_day, nearest first."""
+    times = day_times(s)
+    for i in range(0, 64):
+        day = start_day + datetime.timedelta(days=i * step)
+        if not runs_on(s, day):
+            continue
+        for t in (reversed(times) if step < 0 else times):
+            hh, mm = map(int, t.split(":"))
+            yield datetime.datetime.combine(day, datetime.time(hh, mm))
+
+
 def last_due(s, now=None):
-    """The latest moment at or before now when the schedule was due (local time), as epoch seconds."""
-    now = now or time.time()
-    local = datetime.datetime.fromtimestamp(now)
-    hh, mm = map(int, s["time"].split(":"))
-    due = local.replace(hour=hh, minute=mm, second=0, microsecond=0)
-    if s["every"] == "weekly":
-        due -= datetime.timedelta(days=(due.weekday() - s["day"]) % 7)
-    if due > local:
-        due -= datetime.timedelta(days=7 if s["every"] == "weekly" else 1)
-    return due.timestamp()
+    """The latest moment at or before now when the schedule was due (local time), as epoch seconds; 0 if none in
+    the last two months."""
+    local = datetime.datetime.fromtimestamp(now or time.time())
+    for due in _due_times(s, local.date(), -1, local):
+        if due <= local:
+            return due.timestamp()
+    return 0
 
 
 def next_due(s, now=None):
-    return last_due(s, now) + (7 if s["every"] == "weekly" else 1) * 86400
+    """The next moment after now when the schedule is due, as epoch seconds; 0 if none in the next two months."""
+    local = datetime.datetime.fromtimestamp(now or time.time())
+    for due in _due_times(s, local.date(), 1, local):
+        if due > local:
+            return due.timestamp()
+    return 0
 
 
 def targets(s, nodes, tags):
@@ -93,10 +200,12 @@ def run_due(nodes, alert, now=None):
     st = core.load_state()
     started = []
     for pname, p in st["presets"].items():
-        s = p.get("schedule")
+        s = normalize(p.get("schedule"))
         if not s:
             continue
         due = last_due(s, now)
+        if not due:
+            continue
         if (s.get("last_run") or 0) >= due or now - due > LATE_LIMIT:
             continue
         if not s.get("last_run") and s.get("created", now) > due:   # saved after this time: wait for the next one

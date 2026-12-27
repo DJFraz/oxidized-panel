@@ -177,24 +177,49 @@ assert "without a recent backup" in subj and "failing config checks" in subj and
 # ---------- 5. schedules
 class F(dict):
     def get(self, k, d=None): return super().get(k, d)
-    def getlist(self, k): return []
+    def getlist(self, k): v = super().get(k, []); return v if isinstance(v, list) else [v]
 def val(**kw): f = F(kw); return schedules.validate(f.get, f.getlist)
+def D(*a): return datetime.datetime(*a).timestamp()
+def dt(e): return datetime.datetime.fromtimestamp(e)
 assert val(sched_every="off") is None
-s = val(sched_every="weekly", sched_time="3:05", sched_day="6", sched_tags="core, edge", sched_alert="1")
-assert s["time"] == "03:05" and s["day"] == 6 and s["tags"] == ["core", "edge"] and s["alert"]
-assert schedules.describe(s) == "every Sunday at 03:05, on tags core, edge"
-for bad in ({"sched_time": "25:00", "sched_names": "x"}, {"sched_time": "03:00"},
-            {"sched_time": "03:00", "sched_names": "x", "sched_threads": "50"}):
-    try: val(sched_every="daily", **bad); raise AssertionError(bad)
+s = val(sched_every="weekly", sched_time="3:05", sched_days=["6"], sched_tags="core, edge", sched_alert="1")
+assert s["times"] == ["03:05"] and s["days"] == [6] and s["tags"] == ["core", "edge"] and s["alert"]
+assert schedules.describe(s) == "every Sunday at 03:05, on tags core, edge", schedules.describe(s)
+s = val(sched_every="weekly", sched_time="17:00, 08:30", sched_days=["0", "1", "2", "3", "4"], sched_names="x")
+assert s["times"] == ["08:30", "17:00"] and schedules.describe(s) == "on weekdays at 08:30 and 17:00, on device x"
+s = val(sched_every="hourly", sched_hours="6", sched_minute="15", sched_names="x")
+assert schedules.day_times(s) == ["00:15", "06:15", "12:15", "18:15"] and schedules.describe(s).startswith("every 6 hours at :15")
+s = val(sched_every="monthly", sched_time="02:00", sched_mday="0", sched_names="x")
+assert schedules.describe(s).startswith("on the last day of each month at 02:00")
+for bad in ({"sched_every": "daily", "sched_time": "25:00", "sched_names": "x"}, {"sched_every": "daily", "sched_time": "03:00"},
+            {"sched_every": "daily", "sched_time": "03:00", "sched_names": "x", "sched_threads": "50"},
+            {"sched_every": "daily", "sched_time": "03:00, nope", "sched_names": "x"},
+            {"sched_every": "weekly", "sched_time": "03:00", "sched_names": "x"},                  # no day ticked
+            {"sched_every": "hourly", "sched_hours": "5", "sched_names": "x"},
+            {"sched_every": "hourly", "sched_minute": "60", "sched_names": "x"},
+            {"sched_every": "monthly", "sched_time": "03:00", "sched_mday": "31", "sched_names": "x"}):
+    try: val(**bad); raise AssertionError(bad)
     except ValueError: pass
-d = {"every": "daily", "time": "03:00", "day": 0}
-noon = datetime.datetime(2026, 12, 27, 12, 0).timestamp()
-assert datetime.datetime.fromtimestamp(schedules.last_due(d, noon)) == datetime.datetime(2026, 12, 27, 3, 0)
-assert datetime.datetime.fromtimestamp(schedules.next_due(d, noon)) == datetime.datetime(2026, 12, 28, 3, 0)
-early = datetime.datetime(2026, 12, 27, 2, 0).timestamp()
-assert datetime.datetime.fromtimestamp(schedules.last_due(d, early)) == datetime.datetime(2026, 12, 26, 3, 0)
-wk = {"every": "weekly", "time": "03:00", "day": 0}                      # 2026-12-27 is a Sunday
-assert datetime.datetime.fromtimestamp(schedules.last_due(wk, noon)) == datetime.datetime(2026, 12, 21, 3, 0)
+d = {"every": "daily", "time": "03:00", "day": 0}                         # saved by an earlier 1.3 build
+noon = D(2026, 12, 27, 12, 0)                                             # a Sunday
+assert dt(schedules.last_due(d, noon)) == datetime.datetime(2026, 12, 27, 3, 0)
+assert dt(schedules.next_due(d, noon)) == datetime.datetime(2026, 12, 28, 3, 0)
+assert dt(schedules.last_due(d, D(2026, 12, 27, 2, 0))) == datetime.datetime(2026, 12, 26, 3, 0)
+wk = {"every": "weekly", "time": "03:00", "day": 0}
+assert dt(schedules.last_due(wk, noon)) == datetime.datetime(2026, 12, 21, 3, 0)
+two = {"every": "daily", "times": ["08:30", "17:00"]}
+assert dt(schedules.last_due(two, noon)) == datetime.datetime(2026, 12, 27, 8, 30)
+assert dt(schedules.next_due(two, noon)) == datetime.datetime(2026, 12, 27, 17, 0)
+hr = {"every": "hourly", "hours": 6, "minute": 15}
+assert dt(schedules.last_due(hr, noon)) == datetime.datetime(2026, 12, 27, 6, 15)
+assert dt(schedules.next_due(hr, D(2026, 12, 27, 23, 0))) == datetime.datetime(2026, 12, 28, 0, 15)
+days = {"every": "weekly", "times": ["07:00"], "days": [1, 3]}                    # Tue, Thu
+assert dt(schedules.last_due(days, noon)) == datetime.datetime(2026, 12, 24, 7, 0)
+assert dt(schedules.next_due(days, noon)) == datetime.datetime(2026, 12, 29, 7, 0)
+last = {"every": "monthly", "times": ["02:00"], "mday": 0}
+assert dt(schedules.next_due(last, noon)) == datetime.datetime(2026, 12, 31, 2, 0)
+assert dt(schedules.next_due(last, D(2027, 1, 31, 3, 0))) == datetime.datetime(2027, 2, 28, 2, 0)
+assert dt(schedules.last_due({"every": "monthly", "times": ["02:00"], "mday": 15}, noon)) == datetime.datetime(2026, 12, 15, 2, 0)
 tg = schedules.targets({"tags": [], "groups": ["core"], "models": [], "names": ["olt-1"]}, raw(), {})
 assert sorted(x["name"] for x in tg) == ["core-1", "core-2", "olt-1"]
 # save through the Run commands page
@@ -205,6 +230,20 @@ p = core.load_state()["presets"]["nightly"]; assert p["schedule"]["groups"] == [
 h = get("/commands"); assert "Scheduled presets" in h and "daily at 03:00, on group core" in h
 r = post("/commands", {"action": "save_preset", "preset_name": "bad", "command": "x", "sched_every": "daily",
                        "sched_time": "03:00"})
+# the page saves several weekdays and times; changing the timing starts afresh, other edits keep the last run
+post("/commands", {"action": "save_preset", "preset_name": "multi", "command": "x", "sched_every": "weekly",
+                   "sched_time": "17:00,08:30", "sched_days": ["1", "3"], "sched_names": "core-1"})
+assert core.load_state()["presets"]["multi"]["schedule"]["days"] == [1, 3]
+assert "on Tuesday and Thursday at 08:30 and 17:00, on device core-1" in get("/commands")
+core.update_state(lambda st: st["presets"]["multi"]["schedule"].update(last_run=123, created=5))
+post("/commands", {"action": "save_preset", "preset_name": "multi", "command": "y", "sched_every": "weekly",
+                   "sched_time": "08:30, 17:00", "sched_days": ["1", "3"], "sched_names": "core-1, core-2"})
+assert core.load_state()["presets"]["multi"]["schedule"]["last_run"] == 123
+post("/commands", {"action": "save_preset", "preset_name": "multi", "command": "y", "sched_every": "hourly",
+                   "sched_hours": "4", "sched_minute": "0", "sched_names": "core-1"})
+sm = core.load_state()["presets"]["multi"]["schedule"]; assert sm["last_run"] is None and sm["created"] > 5, sm
+assert 'name="sched_hours"' in get("/commands?preset=multi")
+core.update_state(lambda st: st["presets"].pop("multi"))
 assert "bad" not in core.load_state()["presets"]
 # run_due: saved after today's 03:00, so it waits for tomorrow; then runs once
 started = []

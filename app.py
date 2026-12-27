@@ -1191,6 +1191,10 @@ def commands():
                     return redirect(url_for("commands"))
                 if sched:
                     old = (st["presets"].get(pname) or {}).get("schedule") or {}
+                    if schedules.normalize(old) and {k: v for k, v in schedules.normalize(old).items()
+                                                     if k in ("every", "times", "days", "hours", "minute", "mday")} != \
+                            {k: sched[k] for k in ("every", "times", "days", "hours", "minute", "mday")}:
+                        old = {"last_job": old.get("last_job")}     # new timing: wait for its next due time
                     sched.update(last_run=old.get("last_run"), last_job=old.get("last_job"),
                                  created=old.get("created") or int(time.time()))
                     preset["schedule"] = sched
@@ -1249,12 +1253,15 @@ def commands():
                   if can("admin") else "only admins can use.") + " The backup account is selected instead.", "error")
         want_cred = "backup"
     scheduled = [{"name": k, "desc": schedules.describe(p["schedule"]), "cred": p.get("cred", "backup"),
-                  "next": datetime.datetime.fromtimestamp(schedules.next_due(p["schedule"])).strftime("%Y-%m-%d %H:%M"),
+                  "next": (datetime.datetime.fromtimestamp(schedules.next_due(p["schedule"])).strftime("%a %Y-%m-%d %H:%M")
+                          if schedules.next_due(p["schedule"]) else "—"),
                   "last_job": p["schedule"].get("last_job"),
                   "count": len(schedules.targets(p["schedule"], nodes, tags))}
                  for k, p in sorted(st["presets"].items()) if p.get("schedule")]
     return render_template("commands.html", nodes=nodes, preselect=preselect, presets=st["presets"],
-                           scheduled=scheduled, days=schedules.DAYS,
+                           scheduled=scheduled, days=schedules.DAYS, every=schedules.EVERY,
+                           sched_now=schedules.normalize(preset.get("schedule")),
+                           hour_steps=schedules.HOUR_STEPS,
                            users=users, want_cred=want_cred,
                            tags=tags, all_tags=sorted({x for v in tags.values() for x in v}),
                            preset_name=preset_name if preset else "", preset=preset, push_ready=push_ready,

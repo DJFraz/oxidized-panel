@@ -48,7 +48,8 @@ devices and documentation addresses.
 **Running commands**
 * Run commands over SSH on many devices at once, with output per device
 * Saved command presets, parallel runs, stop at the first error, and a backup afterwards
-* Scheduled presets: run daily or weekly on the devices with a given tag, group or model
+* Scheduled presets: every few hours, daily, on chosen weekdays or monthly, on the devices with a given tag, group
+  or model
 * A separate write-capable command account, so the backup login can stay read-only
 * Job history: who ran what, on which devices, and every device's output
 
