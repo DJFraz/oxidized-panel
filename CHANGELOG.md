@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RouterOS restore guide: check the file first with a dry run; full restore keeps the router's users and passwords
+  (`keep-users=yes`), so a router whose default password is on its label can still be logged into; an import that
+  stops on a line carries on with `from-line`; the 2-minute limit on `run-after-reset` scripts.
 - Update page: release notes are shown formatted (headings, lists, bold, code, links) instead of as raw Markdown.
   Nothing from the notes is passed through as HTML.
 

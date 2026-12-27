@@ -48,33 +48,53 @@
       <pre class="cmd">scp "{{ rfile }}" admin@{{ ip }}:restore.rsc</pre></li>
   </ol>
 
-  <h3>2a. Full restore (replacement router, or a router that's badly broken)</h3>
+  <h3>2. Check the file first (dry run)</h3>
+  <p>This reads the whole file and reports any line RouterOS can't understand, with its line number, without changing
+    anything:</p>
+  <pre class="cmd">/import file-name=restore.rsc verbose=yes dry-run</pre>
+  <p class="muted"><code>dry-run</code> needs <code>verbose=yes</code> and a recent RouterOS 7. It checks the commands
+    only: it can't tell whether an entry already exists on the router, so a clean dry run on a configured router
+    doesn't mean the import will go through (see 3b).</p>
+
+  <h3>3a. Full restore (replacement router, or a router that's badly broken)</h3>
   <p>Wipe the router to an empty config and run the file as it boots. <b>The router drops off the network until
     the file has run</b>, so do this from the console or MAC-Winbox.</p>
   <ol>
     <li>Optional but recommended: add <code>:delay 15s</code> as the first line of the file, so interfaces are up
       before the config applies.</li>
     <li>Run:
-      <pre class="cmd">/system reset-configuration no-defaults=yes skip-backup=yes run-after-reset=restore.rsc</pre></li>
-    <li>When it's back, check <code>/log print</code> for errors; any line that failed is listed there.</li>
+      <pre class="cmd">/system reset-configuration no-defaults=yes skip-backup=yes keep-users=yes run-after-reset=restore.rsc</pre>
+      <b>Keep <code>keep-users=yes</code>.</b> The file has no users or passwords in it (<code>/export</code> never
+      includes them). Without it, the router comes back with only <code>admin</code>: on most models with no
+      password, but on newer ones with the password printed on the label underneath, so you'd need the device in
+      your hands to log in. With it, the router's current users and passwords stay, including the
+      <code>oxidized</code> backup user, and so do its SSH host keys.</li>
+    <li>When it's back, check <code>/log print</code> for errors: a line that failed is listed there as
+      <i>error while running run-after-reset script</i>. RouterOS stops a <code>run-after-reset</code> script that
+      runs longer than 2 minutes; for a very large config, reset with <code>no-defaults=yes keep-users=yes</code>
+      only, then import the file as in 3b.</li>
   </ol>
 
-  <h3>2b. Partial restore (put one section back on a working router)</h3>
+  <h3>3b. Importing onto a router that's running</h3>
   <ol>
     <li>Open a terminal and press <b>Ctrl+X</b> to turn on <b>Safe Mode</b>. If you lose the connection, the router
       undoes everything since.</li>
-    <li>Copy just the section you need from the file (e.g. everything under <code>/ip firewall filter</code>) and
-      paste it into the terminal. Remove existing entries first if they would clash.</li>
+    <li>Import with each line shown as it runs:
+      <pre class="cmd">/import file-name=restore.rsc verbose=yes</pre>
+      If a line fails, the import stops and shows that line's number. Fix the cause (often an entry that already
+      exists: remove it, or delete that line from the file), then carry on from where it stopped instead of starting
+      over, for example from line 120:
+      <pre class="cmd">/import file-name=restore.rsc verbose=yes from-line=120</pre>
+      <span class="muted"><code>from-line</code> also needs <code>verbose=yes</code>.</span></li>
+    <li>To put back only one section (e.g. everything under <code>/ip firewall filter</code>), copy just that part
+      of the file and paste it into the terminal instead.</li>
     <li>Check it works, then press <b>Ctrl+X</b> again to keep the changes.</li>
   </ol>
-  <p class="muted">Importing a whole file onto a router that already has a config
-    (<code>/import file-name=restore.rsc verbose=yes</code>) usually stops at the first entry that already exists.
-    Use 2a for a full restore.</p>
 
-  <h3>3. Afterwards</h3>
+  <h3>4. Afterwards</h3>
   <ul>
-    <li>Set passwords again: <code>/user set admin password="…"</code>, and the <code>oxidized</code> user's
-      password too (otherwise backups fail).</li>
+    <li>If you reset without <code>keep-users=yes</code>, set passwords again: <code>/user set admin password="…"</code>,
+      and add the <code>oxidized</code> user back with its password (otherwise backups fail).</li>
     <li>Re-enter WireGuard private keys, IPsec secrets, PPP secrets and RADIUS secrets if the device uses them.</li>
     <li>Take a native backup as well: <code>/system backup save name=after-restore</code>.</li>
     <li>Click <b>Back up now</b> in the panel and check the change on the device's page.</li>
