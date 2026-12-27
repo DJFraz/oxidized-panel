@@ -105,9 +105,10 @@ LibreNMS is optional. There are three ways to run:
 
 * **Oxidized keeps its own source** (a `router.db` CSV file, SQL, another HTTP source): leave the panel's device
   source alone. Everything works except Inventory and the LibreNMS-only rules.
-* **Devices typed into the panel**: list them under "Extra devices" on Source & filters
-  (`name model [group] [ip]`) and click **Point Oxidized at this panel**. Tag and group rules work on the name,
-  model and IP. "Go back to the previous source" switches back.
+* **Devices added in the panel**: on the **Extra devices** page, add them one at a time with **Add device** (it can
+  test the login first) or many at once with **Import CSV**. If Oxidized still uses another source, click **Point
+  Oxidized at this panel** on Source & filters ("Go back to the previous source" switches back). Tag and group rules
+  work on the name, model and IP.
 * **LibreNMS**: the panel fetches LibreNMS's device list, filters it by your rules and serves it to Oxidized; extra
   devices are added on top.
 
@@ -180,8 +181,9 @@ and ARM (64-bit); to build it yourself instead, see [Building the panel yourself
 **5. Set it up in the browser.** Go to `http://<server-ip>:8640` and log in as **admin** with the password from
 `.env`. The Devices page shows **Getting started**:
 
-1. **Add your devices** on Source & filters: connect LibreNMS, or type them under "Extra devices", one per line:
-   `name model group ip`, for example `core-1 routeros core 192.0.2.1`. Click **Save and apply to Oxidized**.
+1. **Add your devices.** Without LibreNMS: open **Extra devices**, click **Add device**, and enter a name, its
+   address and its model (for example `routeros`); **Import CSV** adds many at once. With LibreNMS: connect it on
+   Source & filters and click **Save and apply to Oxidized**.
 2. **Set the backup login** on Credentials, under Default: a read-only account that works on your devices.
    Click **Save default**.
 
@@ -278,7 +280,7 @@ If its config points at a device list or git repository outside that folder, cop
    devices now** to check that logins still work from the new container.
 
 Your device source stays as it was (for example `router.db`). If you'd rather manage devices in the panel, add them
-on Source & filters (LibreNMS or Extra devices) and click **Point Oxidized at this panel**; "Go back to the previous
+on the Extra devices page or connect LibreNMS on Source & filters, then click **Point Oxidized at this panel** there; "Go back to the previous
 source" switches back. If Oxidized pushed to GitHub with a `githubrepo` hook, that keeps working; the GitHub page can
 take it over.
 
@@ -589,6 +591,9 @@ To report a security problem, see [SECURITY.md](SECURITY.md): please report it p
 ## Notes
 
 * Model names in Credentials are lower case (`routeros`, `edgeos`, `airos`); that's how Oxidized matches them.
+* A few device types back up through the device's web page instead of SSH, for example `cambium` (Cambium PMP 450)
+  over plain HTTP. For those, add the model on Credentials and tick **http** under its connection methods.
+  **Test connection** on the Extra devices page checks SSH logins only, so test these with **Back up now**.
 * Ruby YAML tags in Oxidized's config (e.g. `delimiter: !ruby/regexp /:/` for a CSV source) are kept as they are
   when the panel saves the config. Comments and the original layout are not: the file is rewritten (the previous
   version is kept in `panel-data/config-backups/`).
