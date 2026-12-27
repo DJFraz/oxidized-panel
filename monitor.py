@@ -13,7 +13,7 @@ import threading
 import time
 import re
 from email.message import EmailMessage
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 import requests
 
@@ -51,6 +51,41 @@ def save_mon(m):
     os.replace(tmp, MON_FILE)
 
 
+def link(n, path):
+    """A full link into the panel for a message, or "" when the panel's address isn't set."""
+    base = (n.get("panel_url") or "").strip().rstrip("/")
+    return base + path if base else ""
+
+
+def node_link(n, full):
+    return link(n, "/node/" + quote(full, safe="/"))
+
+
+def _when(epoch):
+    if not epoch:
+        return "never"
+    t = datetime.datetime.fromtimestamp(epoch)
+    days = (datetime.datetime.now() - t).total_seconds() / 86400
+    ago = f"{int(days)} day{'s' if int(days) != 1 else ''} ago" if days >= 1 else \
+        f"{max(1, int(days * 24))} hour{'s' if int(days * 24) != 1 else ''} ago"
+    fmt = "%b %d %H:%M" if t.year == datetime.datetime.now().year else "%b %d %Y %H:%M"
+    return t.strftime(fmt).replace(" 0", " ", 1) + f" ({ago})"
+
+
+def stale_text(name, info, status):
+    """tower-north: last good backup Dec 24 14:02 (3 days ago); last attempt: no_connection"""
+    if info.get("since"):
+        first = f"last good backup {_when(info['since'])}"
+    else:
+        first = f"never backed up (listed for {health.age_text(info.get('age_h'))})"
+    return f"{name}: {first}; last attempt: {status or 'unknown'}"
+
+
+def check_text(name, rule):
+    text = f'{name}: fails config check "{rule.get("name", "?")}"'
+    return text + (f". Note: {rule['notes']}" if rule.get("notes") else "")
+
+
 def _bad(status):
     return status not in ("success", "never", None)
 
@@ -76,23 +111,26 @@ def cycle(send=True):
                 failing.append(name)
             if name in mon["status"]:
                 if _bad(s) and not _bad(prev) and n["events"]["fail"]:
-                    events.append({"kind": "fail", "device": name, "text": f"{name}: backup failed ({s})"})
+                    events.append({"kind": "fail", "device": name, "text": f"{name}: backup failed ({s})",
+                                   "url": node_link(n, x["_full"])})
                 elif _bad(prev) and s == "success" and n["events"]["recover"]:
-                    events.append({"kind": "recover", "device": name, "text": f"{name}: backup works again"})
+                    events.append({"kind": "recover", "device": name, "text": f"{name}: backup works again",
+                                   "url": node_link(n, x["_full"])})
             mon["status"][name] = s
         try:
             h = health.record(nodes)
-            gone_stale = health.new_stale(health.stale(nodes, st, h))
+            stale_now = health.stale(nodes, st, h)
+            gone_stale = health.new_stale(stale_now)
+            by = {x["name"]: x for x in nodes}
             if n["events"].get("stale", True):
-                hours = health.stale_hours(st)
-                events += [{"kind": "stale", "device": d,
-                            "text": f"{d}: no good backup for over {health.age_text(hours)}"} for d in gone_stale]
+                events += [{"kind": "stale", "device": d, "text": stale_text(d, stale_now[d], by[d]["_status"]),
+                            "url": node_link(n, by[d]["_full"])} for d in gone_stale]
             checks = health.run_checks(nodes, st)
             failed = health.new_check_failures(checks)
             if n["events"].get("check", True):
-                names = {r["id"]: r["name"] for r in st.get("checks", [])}
-                events += [{"kind": "check", "device": d, "text": f"{d}: fails config check \"{names.get(r, r)}\""}
-                           for d, r in failed]
+                rules = {r["id"]: r for r in st.get("checks", [])}
+                events += [{"kind": "check", "device": d, "text": check_text(d, rules.get(r, {"name": r})),
+                            "url": node_link(n, by[d]["_full"]) if d in by else ""} for d, r in failed]
         except Exception as e:  # noqa: BLE001 - health checks must never stop the monitor
             mon["last_error"] = f"Backup health check failed: {e}"
 
@@ -115,7 +153,8 @@ def cycle(send=True):
                         if len(diff) > DIFF_LIMIT:
                             diff = diff[:DIFF_LIMIT] + "\n[diff cut off]"
                     events.append({"kind": "change", "device": line.strip(), "oid": oid,
-                                   "text": f"{line.strip()}: config changed", "diff": diff})
+                                   "text": f"{line.strip()}: config changed", "diff": diff,
+                                   "url": link(n, f"/node-diff/{quote(line.strip(), safe='/')}?new={oid}")})
         mon["heads"][rn] = head
 
     if n["kuma"]["enabled"] and n["kuma"]["url"]:
@@ -177,7 +216,10 @@ def render(events):
                          ("Scheduled jobs", jobs), ("Config changes", changes)):
         if group:
             body.append(f"== {title} ==")
-            body.extend(e["text"] for e in group)
+            for e in group:
+                body.append(e["text"])
+                if e.get("url"):
+                    body.append("  " + e["url"])
             body.append("")
     short = "\n".join(body).strip()
     full = [short]
@@ -273,6 +315,34 @@ def telegram_chats(token):
     return sorted(chats.items(), key=lambda x: str(x[1]))
 
 
+SAMPLES = {
+    "fail": ("A backup fails", lambda n: [{"kind": "fail", "device": "example-router",
+                                            "text": "example-router: backup failed (no_connection)",
+                                            "url": node_link(n, "example-group/example-router")}]),
+    "stale": ("No good backup for too long", lambda n: [{"kind": "stale", "device": "example-router",
+              "text": stale_text("example-router", {"since": time.time() - 3 * 86400 - 7200}, "no_connection"),
+              "url": node_link(n, "example-group/example-router")}]),
+    "check": ("A config check fails", lambda n: [{"kind": "check", "device": "example-router",
+              "text": check_text("example-router", {"name": "Telnet off",
+                                                    "notes": "/ip service set telnet disabled=yes"}),
+              "url": node_link(n, "example-group/example-router")}]),
+    "change": ("A config changes", lambda n: [{"kind": "change", "device": "example-group/example-router",
+               "oid": "0123456789abcdef", "text": "example-group/example-router: config changed",
+               "diff": "@@ -3 +3 @@\n-set telnet disabled=no\n+set telnet disabled=yes" if n["include_diff"] else "",
+               "url": link(n, "/node-diff/example-group/example-router?new=0123456789abcdef")}]),
+    "job": ("A scheduled run has errors", lambda n: [{"kind": "job", "device": "",
+            "text": 'Job "Weekly update check (scheduled)" (20270101-030000-abc123): 2 of 14 device(s) had '
+                    "problems: example-router, example-switch", "url": link(n, "/jobs/20270101-030000-abc123")}]),
+}
+
+
+def send_sample(n, kind):
+    """Send an example of one kind of message, marked as a sample, to every way that's turned on."""
+    subject, short, full = render(SAMPLES[kind][1](n))
+    note = "(Sample from the Notifications page: the device and job here are made up.)\n\n"
+    return send(n, "[Sample] " + subject, note + short, note + full)
+
+
 def send_test(n):
     return send(n, "Oxidized Panel: test notification", "This is a test from the Oxidized Panel.",
                 "This is a test from the Oxidized Panel. If you can read it, notifications work.")
@@ -285,13 +355,14 @@ def _run_schedules():
     except Exception:  # noqa: BLE001 - Oxidized down: run later, while the run is still due
         return []
 
-    def alert(text):
+    def alert(text, jid=None):
         st = core.load_state()
         n = st["notify"]
         m = load_mon()
         if n["events"].get("job", True):
             try:
-                sent = send_events(n, [{"kind": "job", "device": "", "text": text}])
+                sent = send_events(n, [{"kind": "job", "device": "", "text": text,
+                                        "url": link(n, f"/jobs/{jid}") if jid else link(n, "/commands")}])
                 m["log"].append({"at": _now(), "events": [text], "sent_to": sent})
             except Exception as e:  # noqa: BLE001
                 m["log"].append({"at": _now(), "events": [text], "error": str(e)})
@@ -307,6 +378,8 @@ def start_background():
             try:
                 core.ensure_starter_config()   # in case Oxidized wrote its own defaults after the panel started
                 core.sync_source_config()      # keep Oxidized's key and per-device settings current
+                if core.sync_model_patches()[0]:   # e.g. just updated to a panel with a new patch
+                    core.restart_oxidized()
                 core.clear_waiting_crash()
             except Exception:  # noqa: BLE001, S110
                 pass

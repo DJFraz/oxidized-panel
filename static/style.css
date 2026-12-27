@@ -481,3 +481,5 @@ ol.restore-steps > li { margin-bottom: 10px; }
 code.pat { white-space: pre-wrap; word-break: break-word; }
 ul.tight { margin: 6px 0 0; padding-left: 18px; }
 .card table + .help, .card .tscroll + .help { margin-top: 10px; }
+.sample-row { align-items: flex-end; margin-top: 12px; }
+.field-top { display: block; margin-top: 12px; }

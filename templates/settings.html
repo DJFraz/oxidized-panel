@@ -40,6 +40,16 @@
     {% endif %}
   </div>
   {% endfor %}
+  <div class="card">
+    <h3>Device fixes</h3>
+    <label class="check"><input type="checkbox" name="edgeos_wide" value="1" {{ 'checked' if edgeos_wide }}>
+      Wide terminal for EdgeOS and UFiber OLTs</label>
+    <p class="muted help">Fixes backups that stop after <code>show version</code> on devices with a long hostname: at
+      Oxidized's usual 80-column terminal the prompt plus the command wraps, and Oxidized takes the wrapped line for
+      the end of the output. The panel adds a small file, <code>model/edgeos.rb</code>, that loads Oxidized's own
+      EdgeOS model with a wider terminal. If you have your own <code>edgeos.rb</code> there, it's left alone.
+      Changing this restarts Oxidized.</p>
+  </div>
   <datalist id="all-models">{% for m in all_models %}<option value="{{ m }}">{% endfor %}</datalist>
   <div class="form-actions">
     <button class="primary">Save settings</button>

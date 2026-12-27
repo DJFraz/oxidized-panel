@@ -2,7 +2,7 @@
 {% block body %}
 <h1>Notifications</h1>
 <p class="muted">Every {{ interval }} seconds the panel looks for backups that started failing, backups that work
-again, and config changes. Everything found in one check goes out in one message. The first check after the panel
+again, devices with no recent good backup, config checks that started failing, and config changes. Everything found in one check goes out in one message. The first check after the panel
 starts only notes how things are, so it never sends anything.</p>
 
 <div class="card">
@@ -18,6 +18,13 @@ starts only notes how things are, so it never sends anything.</p>
       <button name="action" value="check">Check now</button></form>
     <span class="muted">Save your settings below before sending a test.</span>
   </div>
+  <form method="post" class="row sample-row"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="action" value="sample">
+    <label>See what a message looks like <select name="kind">
+      {% for k, v in samples.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}</select></label>
+    <button>Send a sample</button>
+  </form>
+  <p class="muted help">Sends a made-up example of that message to every way turned on below, marked [Sample].</p>
   <form method="post" id="tgfind"><input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="action" value="tg_chats"></form>
 </div>
@@ -36,6 +43,10 @@ starts only notes how things are, so it never sends anything.</p>
       <label class="check"><input type="checkbox" name="ev_job" value="1" {{ 'checked' if n.events.get('job', true) }}> A scheduled command run has errors</label>
       <label class="check"><input type="checkbox" name="include_diff" value="1" {{ 'checked' if n.include_diff }}> Show what changed (the diff) in emails and Telegram messages</label>
     </div>
+    <label class="field-top">Panel address for links <input name="panel_url" value="{{ n.panel_url or '' }}"
+      placeholder="https://backups.example.com" autocomplete="off"></label>
+    <p class="muted help">With this set, each message links to the device, the change or the job in the panel. Use the
+      address you open the panel at. Leave it blank for no links.</p>
     <p class="muted help">Diffs contain real config lines, including any names in comments. Leave them out if these
       messages go to people outside your team.</p>
   </div>

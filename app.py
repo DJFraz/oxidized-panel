@@ -1808,7 +1808,12 @@ def settings():
             else:
                 cfg.pop("vars", None)
             core.save_config(cfg)
-            restart = bool(request.form.get("restart"))
+            wide = bool(request.form.get("edgeos_wide"))
+            core.update_state(lambda s: s.__setitem__("edgeos_wide", wide))
+            patched, notes = core.sync_model_patches()
+            for note in notes:
+                flash(note, "error")
+            restart = bool(request.form.get("restart")) or patched
             if restart:
                 core.restart_oxidized()
             log("oxidized settings changed")
@@ -1823,6 +1828,7 @@ def settings():
                 for sec, items in SETTINGS]
     inputs = [x.strip() for x in str(dig(cfg or {}, "input", "default", default="ssh")).split(",")]
     return render_template("settings.html", sections=sections, err=err, inputs=inputs, all_inputs=INPUTS,
+                           edgeos_wide=core.load_state().get("edgeos_wide", True),
                            ssh=_ssh_options((cfg or {}).get("vars")), auth_methods=AUTH_METHODS,
                            all_models=oxmodels.known(), key_hint=core.OX_HOME_DIR + "/keys/id_ed25519")
 
@@ -1884,6 +1890,10 @@ def notifications():
                                      "and @BotFather gives it to you.")
                 if chat_id and not monitor.TG_CHAT_RE.match(chat_id):
                     raise ValueError("A Telegram chat ID is a number (groups start with -) or a @channelname.")
+                panel_url = request.form.get("panel_url", "").strip().rstrip("/")
+                if panel_url and not re.match(r"^https?://[A-Za-z0-9.\[\]:-]+(/[A-Za-z0-9._~/-]*)?$", panel_url):
+                    raise ValueError("The panel's address is the start of its web address, like "
+                                     "https://backups.example.com or http://192.0.2.10:8640.")
             except ValueError as e:
                 flash(str(e), "error")
                 return redirect(url_for("notifications"))
@@ -1893,6 +1903,7 @@ def notifications():
                 n["events"] = {k: bool(request.form.get(f"ev_{k}"))
                                for k in ("fail", "recover", "change", "stale", "check", "job")}
                 n["include_diff"] = bool(request.form.get("include_diff"))
+                n["panel_url"] = panel_url
                 em = n["email"]
                 em.update(enabled=bool(request.form.get("email_enabled")),
                           host=request.form.get("email_host", "").strip(), port=port,
@@ -1914,6 +1925,17 @@ def notifications():
             core.update_state(fn)
             log("notification settings saved")
             flash("Notification settings saved.", "ok")
+        elif action == "sample":
+            kind = request.form.get("kind", "")
+            if kind not in monitor.SAMPLES:
+                abort(400)
+            try:
+                sent = monitor.send_sample(core.load_state()["notify"], kind)
+                flash(f"Sample \"{monitor.SAMPLES[kind][0]}\" sent by "
+                      + (", ".join(sent) or "nothing: turn on at least one way to send first") + ".",
+                      "ok" if sent else "error")
+            except Exception as e:  # noqa: BLE001
+                flash(f"Sending the sample failed: {e}", "error")
         elif action == "test":
             try:
                 sent = monitor.send_test(core.load_state()["notify"])
@@ -1941,7 +1963,7 @@ def notifications():
             flash(f"Checked now: {len(events)} new event(s).", "ok")
         return redirect(url_for("notifications"))
     st = core.load_state()
-    return render_template("notifications.html", n=st["notify"], mon=monitor.load_mon(),
+    return render_template("notifications.html", n=st["notify"], mon=monitor.load_mon(), samples=monitor.SAMPLES,
                            interval=monitor.INTERVAL)
 
 

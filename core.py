@@ -70,6 +70,7 @@ DEFAULT_STATE = {
     "push_creds": {"default": {}, "models": {}, "groups": {}},   # write-capable account for command runs
     "presets": {},               # name -> {"command": ..., "mode": "script"|"lines", "description": ...,
                                  #   "schedule": {...} (optional, see schedules.py)}
+    "edgeos_wide": True,         # model/edgeos.rb patch: wide terminal so long prompts don't cut backups short
     "stale_hours": 48,           # warn when a device has had no good backup for this long (0 = off), health.py
     "checks": [],                # config checks: [{"id","name","kind": present|absent,"pattern","regex","models",
                                  #   "groups","tags","enabled","notes"}], health.py
@@ -85,6 +86,7 @@ DEFAULT_STATE = {
         "webhook": {"enabled": False, "url": ""},
         "telegram": {"enabled": False, "token": "", "chat_id": ""},
         "kuma": {"enabled": False, "url": ""},
+        "panel_url": "",            # e.g. https://backups.example.com: messages link to the device or job page
     },
 }
 
@@ -683,6 +685,64 @@ def oxidized_waiting():
             return "no usable nodes" in f.read()
     except OSError:
         return False
+
+
+# Oxidized loads <config>/model/<name>.rb instead of its own model when the file exists. This one loads Oxidized's
+# own EdgeOS model and only asks for a wide terminal: at the default 80 columns a long prompt plus
+# "show configuration commands | no-more" wraps, the redrawn line looks like a prompt, and the backup stops after
+# "show version" (seen on UFiber OLTs with long hostnames).
+PATCH_MARK = "# Written by Oxidized Panel"
+MODEL_PATCHES = {
+    "edgeos": PATCH_MARK + """ (Settings: "Wide terminal for EdgeOS and UFiber OLTs"). Changes to this
+# file are overwritten; to use your own edgeos.rb, turn that setting off first.
+# Loads Oxidized's own EdgeOS model, then asks for a 1000-column terminal so a long prompt plus a command never
+# wraps (a wrapped line can look like the prompt and cut the backup short).
+require File.join(Oxidized::Config::MODEL_DIR, 'edgeos.rb')
+
+class Edgeos
+  cfg :ssh do
+    pty_options(chars_wide: 1000)
+  end
+end
+""",
+}
+
+
+def sync_model_patches(st=None):
+    """Write or remove the panel's model patches to match the settings. A model file the panel didn't write is
+    never touched. Returns (changed, notes): changed means Oxidized must restart to use it."""
+    st = st or load_state()
+    want = {"edgeos": bool(st.get("edgeos_wide", True))}
+    changed, notes = False, []
+    mdir = os.path.join(OX_DIR, "model")
+    for name, on in want.items():
+        path = os.path.join(mdir, name + ".rb")
+        try:
+            with open(path) as f:
+                cur = f.read()
+        except FileNotFoundError:
+            cur = None
+        except OSError as e:
+            notes.append(f"{path}: {e}")
+            continue
+        if cur is not None and not cur.startswith(PATCH_MARK):
+            if on:
+                notes.append(f"model/{name}.rb is your own, so the panel leaves it as it is.")
+            continue
+        if on and cur != MODEL_PATCHES[name]:
+            if not os.path.isdir(OX_DIR):
+                continue
+            os.makedirs(mdir, exist_ok=True)
+            tmp = path + ".tmp"
+            with open(tmp, "w") as f:
+                f.write(MODEL_PATCHES[name])
+            own(tmp, 0o644)
+            os.replace(tmp, path)
+            changed = True
+        elif not on and cur is not None:
+            os.remove(path)
+            changed = True
+    return changed, notes
 
 
 def restart_oxidized():

@@ -36,7 +36,16 @@ BUILTIN = (
 
 def custom():
     """Models in Oxidized's own model folder (<config>/model/*.rb), which Oxidized loads before its built-in ones."""
-    return sorted({os.path.basename(p)[:-3].lower() for p in glob.glob(os.path.join(core.OX_DIR, "model", "*.rb"))})
+    out = set()
+    for p in glob.glob(os.path.join(core.OX_DIR, "model", "*.rb")):
+        try:
+            with open(p) as f:
+                if f.read(len(core.PATCH_MARK)) == core.PATCH_MARK:
+                    continue                    # the panel's small fix to a built-in model, not a model of its own
+        except OSError:
+            pass
+        out.add(os.path.basename(p)[:-3].lower())
+    return sorted(out)
 
 
 def known():

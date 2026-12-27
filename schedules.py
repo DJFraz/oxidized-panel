@@ -193,7 +193,8 @@ def targets(s, nodes, tags):
 
 
 def run_due(nodes, alert, now=None):
-    """Start every preset whose time has come. alert(text) is called (from the job's thread) for a run with errors.
+    """Start every preset whose time has come. alert(text, jid) is called (from the job's thread) for a run with
+    errors, or with jid None when a preset found no devices.
     Returns the started job ids."""
     import runner                      # imported here: runner imports core, as this module does
     now = now or time.time()
@@ -217,15 +218,17 @@ def run_due(nodes, alert, now=None):
         tg = targets(s, nodes, core.tags_by_name())
         if not tg:
             core.update_state(mark)
-            alert(f"Scheduled preset \"{pname}\" found no devices to run on.") if s.get("alert", True) else None
+            if s.get("alert", True):
+                alert(f"Scheduled preset \"{pname}\" found no devices to run on. Check its tags, groups, models "
+                      "and names on Run commands.", None)
             continue
         cred = p.get("cred", "backup")
 
         def done(job, pname=pname, s=s):
             bad = [n for n, r in job["results"].items() if r["status"] in ("error", "warning")]
             if bad and s.get("alert", True):
-                alert(f"Scheduled preset \"{pname}\": {len(bad)} of {len(job['results'])} device(s) had problems: "
-                      + ", ".join(sorted(bad)[:15]) + (" …" if len(bad) > 15 else ""))
+                alert(f"Job \"{job['name']}\" ({job['id']}): {len(bad)} of {len(job['results'])} device(s) had "
+                      "problems: " + ", ".join(sorted(bad)[:15]) + (" …" if len(bad) > 15 else ""), job["id"])
         jid = runner.start_job(f"schedule: {pname}", f"{pname} (scheduled)", p.get("command", ""),
                                p.get("mode", "script"), cred, tg, threads=s.get("threads", 5),
                                timeout=s.get("timeout", 30), stop_on_error=False, on_done=done)

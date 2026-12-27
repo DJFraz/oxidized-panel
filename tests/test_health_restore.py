@@ -169,7 +169,50 @@ post("/health", {"action": "save_check", "name": "SNMP v3", "kind": "present", "
 sent.clear(); monitor.cycle()
 assert sorted(e["text"] for e in sent[0]) == ['core-1: fails config check "SNMP v3"', 'core-2: fails config check "SNMP v3"',
                                                'olt-1: fails config check "SNMP v3"'], sent
+assert all(e["url"] == "" for e in sent[0]), "no panel address set: no links"
 sent.clear(); monitor.cycle(); assert sent == [], "no repeat alerts"
+# message text: stale says when and why; checks carry their note; links when the panel's address is set
+txt = monitor.stale_text("olt-1", {"since": time.time() - 3 * 86400 - 600, "age_h": 72}, "no_connection")
+assert re.match(r"olt-1: last good backup \w{3} \d{1,2} \d\d:\d\d \(3 days ago\); last attempt: no_connection$", txt), txt
+assert monitor.stale_text("new-1", {"since": None, "age_h": 50}, "never") == "new-1: never backed up (listed for 2 days); last attempt: never"
+assert monitor.stale_text("x", {"since": time.time() - 5 * 3600}, "timeout").startswith("x: last good backup")
+assert "(5 hours ago)" in monitor.stale_text("x", {"since": time.time() - 5 * 3600 - 60}, "timeout")
+assert monitor.check_text("core-2", {"name": "Telnet off", "notes": "/ip service set telnet disabled=yes"}) == \
+    'core-2: fails config check "Telnet off". Note: /ip service set telnet disabled=yes'
+r = post("/notifications", {"action": "save", "panel_url": "javascript:alert(1)", "email_port": "587"})
+assert core.load_state()["notify"]["panel_url"] == "" and "address" in get("/notifications")
+post("/notifications", {"action": "save", "panel_url": "https://backups.example.com/", "email_port": "587",
+                        "ev_stale": "1", "ev_check": "1", "ev_job": "1", "ev_fail": "1", "ev_change": "1", "include_diff": "1"})
+n = core.load_state()["notify"]; assert n["panel_url"] == "https://backups.example.com"
+assert monitor.node_link(n, "core/core 1") == "https://backups.example.com/node/core/core%201"
+health.save(health.load() | {"stale_sent": [], "check_sent": {}})
+sent.clear(); monitor.cycle()
+ev = {e["kind"] + ":" + e["device"]: e for e in sent[0]}
+assert ev["stale:olt-1"]["url"] == "https://backups.example.com/node/olt/olt-1", ev
+assert "last attempt: no_connection" in ev["stale:olt-1"]["text"] and "days ago)" in ev["stale:olt-1"]["text"], ev["stale:olt-1"]
+assert ev["check:core-2"]["url"] == "https://backups.example.com/node/core/core-2"
+subj, short, full = monitor.render(sent[0])
+assert "\n  https://backups.example.com/node/core/core-2\n" in short, short
+# a scheduled run's alert names the job and links to it
+alerts2 = []
+monitor.send_events = lambda n, ev: alerts2.append(ev) or ["test"]
+import schedules as _sc
+_orig = _sc.run_due
+_sc.run_due = lambda nodes, alert, now=None: alert('Job "x (scheduled)" (20270101-030000-abcdef): 1 of 2 device(s) had problems: core-2', "20270101-030000-abcdef") or []
+monitor._run_schedules(); _sc.run_due = _orig
+assert alerts2[0][0]["url"] == "https://backups.example.com/jobs/20270101-030000-abcdef" and alerts2[0][0]["kind"] == "job"
+# samples: each kind renders, is marked, and goes through send()
+got = []
+monitor.send = lambda n, s, sh, f: got.append((s, f)) or ["email"]
+for k in monitor.SAMPLES:
+    r = post("/notifications", {"action": "sample", "kind": k})
+    assert got[-1][0].startswith("[Sample] Oxidized: ") and "made up" in got[-1][1], got[-1]
+assert "example-router: last good backup" in [f for s, f in got if "without a recent" in s][0]
+assert "https://backups.example.com/node/example-group/example-router" in got[0][1]
+assert "+set telnet disabled=yes" in [f for s, f in got if "changed" in s][0]
+post("/notifications", {"action": "sample", "kind": "nope"}, ok=(400,))
+assert 'value="stale"' in get("/notifications") and "Send a sample" in get("/notifications")
+monitor.send_events = lambda n, ev: sent.append(ev) or ["test"]
 subj, short, _full = monitor.render([{"kind": "stale", "device": "x", "text": "x: no good backup"},
                                      {"kind": "check", "device": "x", "text": "x: fails"}])
 assert "without a recent backup" in subj and "failing config checks" in subj and "== Config checks failing ==" in short
@@ -265,12 +308,13 @@ assert names_run(datetime.datetime(2026, 12, 30, 12, 0).timestamp()) == ["schedu
 assert names_run(datetime.datetime(2027, 1, 4, 3, 30).timestamp()) == ["schedule: nightly", "schedule: weekly"]
 core.update_state(lambda st: st["presets"].pop("weekly"))
 alerts = []
-k["on_done"]({"results": {"core-1": {"status": "ok"}, "core-2": {"status": "error"}}})
+k["on_done"]({"name": "nightly (scheduled)", "id": "20270105-030100-abcdef", "results": {"core-1": {"status": "ok"}, "core-2": {"status": "error"}}})
 assert started and not alerts
 msgs = []
-schedules.run_due(raw(), msgs.append, now=datetime.datetime(2027, 1, 5, 3, 1).timestamp())
-started[-1][1]["on_done"]({"results": {"core-1": {"status": "ok"}, "core-2": {"status": "error"}}})
-assert msgs == ['Scheduled preset "nightly": 1 of 2 device(s) had problems: core-2'], msgs
+schedules.run_due(raw(), lambda text, jid: msgs.append((text, jid)), now=datetime.datetime(2027, 1, 5, 3, 1).timestamp())
+started[-1][1]["on_done"]({"name": "nightly (scheduled)", "id": "20270105-030100-abcdef", "results": {"core-1": {"status": "ok"}, "core-2": {"status": "error"}}})
+assert msgs == [('Job "nightly (scheduled)" (20270105-030100-abcdef): 1 of 2 device(s) had problems: core-2',
+                 "20270105-030100-abcdef")], msgs
 
 # ---------- 6. restore window and sending a config
 h = get("/node/core/core-1")
@@ -326,7 +370,26 @@ core.update_state(lambda st: st["push_creds"].__setitem__("default", {}))
 post("/node-restore/core/core-1", {"oid": v2, "action": "dryrun", "confirm": "core-1"})
 assert "Set up the command account" in get("/node/core/core-1")
 
-# ---------- 7. notification settings keep the new events
+# ---------- 7. EdgeOS wide-terminal patch
+MP = S + "/ox/model/edgeos.rb"
+assert core.load_state()["edgeos_wide"] is True
+assert core.sync_model_patches() == (True, []) and open(MP).read().startswith(core.PATCH_MARK)
+assert "pty_options(chars_wide: 1000)" in open(MP).read() and "MODEL_DIR, 'edgeos.rb'" in open(MP).read()
+assert oct(os.stat(MP).st_mode & 0o777) == "0o644"
+assert core.sync_model_patches() == (False, []), "nothing to do the second time"
+import oxmodels; assert "edgeos" not in oxmodels.custom() and oxmodels.is_known("edgeos")
+restarts = []
+core.restart_oxidized = lambda: restarts.append(1)
+f = {k: v for k, v in [("csrf", "")]}
+h = get("/settings"); assert 'name="edgeos_wide" value="1" checked' in h
+c.post("/settings", data={"csrf": csrf(h)}); assert not os.path.exists(MP) and restarts, "turned off: removed, Oxidized restarted"
+assert core.load_state()["edgeos_wide"] is False
+open(MP, "w").write("class Edgeos < Oxidized::Model\nend\n")             # someone's own model
+core.update_state(lambda s: s.__setitem__("edgeos_wide", True))
+ch, notes = core.sync_model_patches(); assert not ch and "your own" in notes[0] and open(MP).read().startswith("class Edgeos")
+os.remove(MP); assert core.sync_model_patches()[0]
+
+# ---------- 8. notification settings keep the new events
 post("/notifications", {"action": "save", "ev_fail": "1", "ev_stale": "1", "email_port": "587"})
 ev = core.load_state()["notify"]["events"]; assert ev["stale"] and not ev["check"] and not ev["job"] and ev["fail"]
 print("ok")
