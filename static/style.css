@@ -219,6 +219,7 @@ pre.notes { white-space: pre-wrap; max-height: 420px; overflow: auto; background
 .menu-btn { display: none; }
 .tscroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; }
 .tscroll > table { margin: 0; }
+.tscroll:not(:last-child) { margin-bottom: 16px; }
 
 /* ---------- phones and small tablets: the sidebar becomes a bar at the top with a Menu button */
 @media (max-width: 900px) {
