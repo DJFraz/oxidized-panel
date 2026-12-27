@@ -398,6 +398,11 @@ details.card.group.problem { border-left: 3px solid var(--bad); }
 .pickbar input[type=search] { min-width: 240px; }
 .pickbar select { min-width: 130px; }
 .pickbar .toggle { margin: 0 0 0 4px; white-space: nowrap; }
+/* a long list in its own scroll box, headings kept in view (Changes) */
+.scrollbox { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 16px; }
+.scrollbox table { border: 0; border-radius: 0; overflow: visible; }  /* overflow: hidden would stop the headings sticking */
+.scrollbox thead th { position: sticky; top: 0; z-index: 1; }
+.scrollbox tbody tr:last-child td { border-bottom: 0; }
 .picklist { max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
 .picklist table { border: 0; border-radius: 0; }
 .picklist thead th { position: sticky; top: 0; z-index: 1; }

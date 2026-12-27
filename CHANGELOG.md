@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Changes page: the change list and the files with no current device each scroll in their own box with the headings
+  kept in view; a link at the top jumps to the leftover files, which have their own filter (Tick all ticks only the
+  files shown).
 - A device moved to another group keeps its history. Oxidized saves it in a new file under the new group and leaves the
   old one; the device page now shows versions from both (with the group each was saved under), shows the last config
   from the old group until the first backup in the new one, and "what changed" compares across the move. Where two

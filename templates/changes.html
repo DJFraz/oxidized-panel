@@ -1,9 +1,11 @@
 {% extends "base.html" %}
 {% block body %}
 <h1>Config changes</h1>
-<p class="muted">Every saved change across all devices, newest first.</p>
+<p class="muted">Every saved change across all devices, newest first{% if rows|length >= 300 %} (the newest 300){% endif %}.
+  {% if orphans %}<a href="#leftover">{{ orphans|length }} file{{ 's' if orphans|length != 1 }} with no current device ↓</a>{% endif %}</p>
 <input class="filter" placeholder="Filter by device" oninput="for (const tr of document.querySelectorAll('#ch tbody tr')) tr.style.display = tr.textContent.toLowerCase().includes(this.value.toLowerCase()) ? '' : 'none'">
-<table id="ch">
+<div class="scrollbox">
+<table id="ch" class="no-wrap">
   <thead><tr><th>When</th><th>Device</th><th>Version</th><th></th></tr></thead>
   <tbody>
   {% for r in rows %}
@@ -14,6 +16,7 @@
   {% else %}<tr><td colspan="4" class="muted">No saved configs yet.</td></tr>{% endfor %}
   </tbody>
 </table>
+</div>
 
 {% if orphans %}
 <h2 id="leftover">Files with no current device ({{ orphans|length }})</h2>
@@ -24,8 +27,10 @@
   only switched off for now shows up here too, so check before removing.</p>
 <form method="post" action="{{ url_for('remove_files') }}">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <table id="orph">
-    <thead><tr><th class="cb"><input type="checkbox" onclick="for (const c of document.querySelectorAll('#orph tbody input')) c.checked = this.checked" title="Tick or clear all"></th>
+  <input class="filter" placeholder="Filter files" oninput="for (const tr of document.querySelectorAll('#orph tbody tr')) tr.style.display = tr.textContent.toLowerCase().includes(this.value.toLowerCase()) ? '' : 'none'">
+  <div class="scrollbox">
+  <table id="orph" class="no-wrap">
+    <thead><tr><th class="cb"><input type="checkbox" onclick="for (const c of document.querySelectorAll('#orph tbody input')) if (c.closest('tr').style.display !== 'none') c.checked = this.checked" title="Tick or clear all shown"></th>
       <th>File</th><th>Last change</th><th>Probably now</th></tr></thead>
     <tbody>
     {% for o in orphans %}
@@ -36,6 +41,7 @@
     {% endfor %}
     </tbody>
   </table>
+  </div>
   <div class="row"><button class="danger" onclick="const n = document.querySelectorAll('#orph tbody input:checked').length;
       if (!n) { alert('Pick at least one file.'); return false; } return confirm('Remove ' + n + ' file(s)? Their history is kept.')">Remove selected files</button></div>
 </form>
