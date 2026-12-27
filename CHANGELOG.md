@@ -1,19 +1,23 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (2026-12-26)
 
+- **Phones.** The sidebar becomes a bar at the top with a Menu button; the Devices list shows each device on two
+  lines; wide tables scroll inside their own box instead of widening the page; fields no longer make the phone zoom in.
+- **A device moved to another group keeps its history.** Oxidized saves it in a new file under the new group and
+  leaves the old one; the device page now shows versions from both (with the group each was saved under), shows the
+  last config from the old group until the first backup in the new one, and "what changed" compares across the move.
+  Where two listed devices share a name, each shows only its own group's file.
 - Changes page: the change list and the files with no current device each scroll in their own box with the headings
   kept in view; a link at the top jumps to the leftover files, which have their own filter (Tick all ticks only the
   files shown).
-- A device moved to another group keeps its history. Oxidized saves it in a new file under the new group and leaves the
-  old one; the device page now shows versions from both (with the group each was saved under), shows the last config
-  from the old group until the first backup in the new one, and "what changed" compares across the move. Where two
-  listed devices share a name, each shows only its own group's file.
+- GitHub backup: Cambium (`cambium`, PMP 450) configs get the `.cfg` extension by default. Installs that already
+  saved their own extension list keep it; add `cambium = .cfg` there.
 - Fixed: opening a device in a group from Extra devices (or from the unknown-model notice) said "Oxidized doesn't
   list this device"; it now opens the device's page.
-- Phones: the sidebar becomes a bar at the top with a Menu button; the Devices list shows each device on two lines;
-  wide tables scroll inside their own box instead of widening the page; fields no longer make the phone zoom in.
-- GitHub backup: Cambium (`cambium`, PMP 450) configs get the `.cfg` extension by default.
+- Fixed: removing a left-behind file on Changes no longer shows up as an empty version in the device's history.
+- Spacing: Save as preset on Run commands, Import CSV on Extra devices, Find chat ID on Notifications, and the Tags
+  section of a device's settings window.
 
 ## 1.1.1 (2026-12-25)
 
