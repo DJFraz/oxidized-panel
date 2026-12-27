@@ -611,6 +611,14 @@ restore help; `test_no_librenms.py` covers a fresh install, joining an existing 
 "Replace what's on the server" and automatic push. The tests also run on GitHub before each release's image is
 built.
 
+## Questions, ideas and bugs
+
+* **Questions and help:** ask in [Discussions → Q&A](https://github.com/DJFraz/oxidized-panel/discussions/categories/q-a).
+* **Ideas for new features:** [Discussions → Ideas](https://github.com/DJFraz/oxidized-panel/discussions/categories/ideas).
+* **Bugs:** open an [issue](https://github.com/DJFraz/oxidized-panel/issues) with the panel version (bottom of the
+  sidebar), what you did, and what happened. Leave out passwords, tokens and real config contents.
+* **Security problems:** report them privately, as [SECURITY.md](SECURITY.md) explains.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Oxidized itself is Apache-2.0 and is not included here; the panel runs next to
