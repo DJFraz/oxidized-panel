@@ -593,6 +593,8 @@ To report a security problem, see [SECURITY.md](SECURITY.md): please report it p
 * Model names in Credentials are lower case (`routeros`, `edgeos`, `airos`); that's how Oxidized matches them.
 * A few device types back up through the device's web page instead of SSH, for example `cambium` (Cambium PMP 450)
   over plain HTTP. For those, add the model on Credentials and tick **http** under its connection methods.
+  Cambium offers the config download only to **administrator** accounts, so `cambium` needs one: make a separate
+  admin account just for backups. Oxidized saves Cambium's config file as it is, secrets included.
   **Test connection** on the Extra devices page checks SSH logins only, so test these with **Back up now**.
 * Ruby YAML tags in Oxidized's config (e.g. `delimiter: !ruby/regexp /:/` for a CSV source) are kept as they are
   when the panel saves the config. Comments and the original layout are not: the file is rewritten (the previous
