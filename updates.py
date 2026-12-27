@@ -18,6 +18,90 @@ FILE = os.path.join(core.DATA_DIR, "update-check.json")
 _lock = threading.Lock()
 
 
+
+# ---------- release notes: a small, safe Markdown renderer
+# The notes come from GitHub, so they are treated as untrusted: everything is HTML-escaped first, then only the
+# Markdown that release notes use is turned back on (headings, lists, paragraphs, bold, italics, inline code, code
+# blocks, http(s) links). No raw HTML from the notes ever reaches the page.
+_LINK = re.compile(r"\[([^\]\n]+)\]\((https?://[^\s)]+)\)")
+_BARE = re.compile(r"(?<![\"=/\w])(https?://[^\s<]+[^\s<.,;:!?)\]])")
+
+
+def _inline(text):
+    from markupsafe import escape
+    codes = []
+
+    def keep(m):
+        codes.append(f"<code>{escape(m.group(1))}</code>")
+        return f"\x00{len(codes) - 1}\x00"
+    text = re.sub(r"`([^`\n]+)`", keep, text)
+    s = str(escape(text))
+    s = _LINK.sub(lambda m: f'<a href="{m.group(2)}" target="_blank" rel="noopener noreferrer">{m.group(1)}</a>', s)
+    s = _BARE.sub(lambda m: f'<a href="{m.group(1)}" target="_blank" rel="noopener noreferrer">{m.group(1)}</a>', s)
+    s = re.sub(r"\*\*(\S(?:.*?\S)?)\*\*", r"<b>\1</b>", s)
+    s = re.sub(r"(?<![\w*])\*(\S(?:[^*]*?\S)?)\*(?![\w*])", r"<i>\1</i>", s)
+    return re.sub(r"\x00(\d+)\x00", lambda m: codes[int(m.group(1))], s)
+
+
+def render_markdown(md):
+    """Release notes (Markdown from GitHub) -> safe HTML (markupsafe.Markup)."""
+    from markupsafe import Markup, escape
+    out, para, lst, code = [], [], None, None
+
+    def flush_para():
+        if para:
+            out.append("<p>" + _inline(" ".join(para)) + "</p>")
+            para.clear()
+
+    def close_list():
+        nonlocal lst
+        if lst:
+            out.append(f"</li></{lst}>")
+            lst = None
+
+    for raw in str(md or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        line = raw.rstrip()
+        if code is not None:
+            if line.strip().startswith("```"):
+                out.append("<pre><code>" + str(escape("\n".join(code))) + "</code></pre>")
+                code = None
+            else:
+                code.append(raw)
+            continue
+        if line.strip().startswith("```"):
+            flush_para(); close_list(); code = []
+            continue
+        if not line.strip():
+            flush_para(); close_list()
+            continue
+        h = re.match(r"^(#{1,6})\s+(.*?)\s*#*$", line)
+        if h:
+            flush_para(); close_list()
+            level = 3 if len(h.group(1)) <= 2 else 4
+            out.append(f"<h{level}>{_inline(h.group(2))}</h{level}>")
+            continue
+        item = re.match(r"^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$", line)
+        if item:
+            flush_para()
+            kind = "ul" if item.group(1) else "ol"
+            if lst != kind:
+                close_list()
+                out.append(f"<{kind}><li>")
+                lst = kind
+            else:
+                out.append("</li><li>")
+            out.append(_inline(item.group(3)))
+            continue
+        if lst and raw[:1] in (" ", "\t"):      # an indented line continues the list item
+            out.append(" " + _inline(line.strip()))
+            continue
+        close_list()
+        para.append(line.strip())
+    if code is not None:
+        out.append("<pre><code>" + str(escape("\n".join(code))) + "</code></pre>")
+    flush_para(); close_list()
+    return Markup("\n".join(out))
+
 def _ver(v):
     """A comparable tuple for "v1.2.3" / "1.2.3"; a pre-release or dev build ("1.2.0-dev", "1.2.0-beta.1") sorts
     just before its release. None for anything else."""

@@ -793,7 +793,7 @@ class GH(BaseHTTPRequestHandler):
     def do_GET(self):
         assert self.path == "/repos/DJFraz/oxidized-panel/releases/latest", self.path
         b = json.dumps({"tag_name": REL["tag"], "html_url": "https://github.com/DJFraz/oxidized-panel/releases/tag/" + REL["tag"],
-                        "body": "## New\n- <script>alert(1)</script> things", "published_at": "2027-01-02T03:04:05Z"}).encode()
+                        "body": "## New\r\n- <script>alert(1)</script> things\n- **Bold** and `code` and [docs](https://example.com/x)\n- [bad](javascript:alert(2)) <img src=x onerror=alert(3)>\n\nA paragraph.", "published_at": "2027-01-02T03:04:05Z"}).encode()
         self.send_response(REL["status"]); self.end_headers(); self.wfile.write(b)
 gh = HTTPServer(("127.0.0.1", 0), GH); threading.Thread(target=gh.serve_forever, daemon=True).start()
 updates.API = f"http://127.0.0.1:{gh.server_address[1]}"
@@ -804,6 +804,10 @@ assert "Update available" not in get("/")
 post("/update/check", {}); assert any("99.1.0 is available" in m for _, m in flashes())
 h = get("/"); assert "Update available: 99.1.0" in h
 h = get("/update"); assert "update available" in h and "&lt;script&gt;alert(1)" in h and "<script>alert(1)" not in h and "2027-01-02" in h
+# release notes are rendered as Markdown, with nothing from GitHub reaching the page as HTML
+assert "<h3>New</h3>" in h and "<li>" in h and "<b>Bold</b>" in h and "<code>code</code>" in h and "<p>A paragraph.</p>" in h
+assert '<a href="https://example.com/x" target="_blank" rel="noopener noreferrer">docs</a>' in h
+assert "javascript:alert(2)" not in h.split("[bad]")[0][-200:] and 'href="javascript' not in h and "<img src=x" not in h
 assert "Update available" not in get("/", cl=op2), "admins only"
 get("/update", 403, cl=op2); post("/update/check", {}, 403, cl=op2, tok=OT2)
 REL["tag"] = "v0.0.1"; post("/update/check", {}); assert any("up to date" in m for _, m in flashes()) and "Update available" not in get("/")

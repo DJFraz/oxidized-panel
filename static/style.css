@@ -208,6 +208,14 @@ details.card > summary { margin: 0; color: var(--ink); }
 .side .update-pill:hover { background: color-mix(in srgb, var(--accent) 35%, transparent); text-decoration: none; }
 .side .update-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+.notes.md { max-height: 520px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 16px 10px;
+  line-height: 1.5; }
+.notes.md h3 { font-size: 16px; margin: 16px 0 6px; }
+.notes.md h4 { font-size: 14px; margin: 14px 0 4px; }
+.notes.md ul, .notes.md ol { margin: 6px 0 10px; padding-left: 22px; }
+.notes.md li { margin: 3px 0; }
+.notes.md p { margin: 8px 0; }
+.notes.md pre { background: var(--code-bg); color: var(--code-ink); padding: 10px; border-radius: 8px; overflow: auto; }
 pre.notes { white-space: pre-wrap; max-height: 420px; overflow: auto; background: var(--soft, transparent); padding: 10px;
   border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
 .side .link { background: none; border: 0; color: var(--top-ink); cursor: pointer; padding: 3px 4px; }

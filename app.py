@@ -60,6 +60,7 @@ def bootstrap():
 
 
 app = Flask(__name__)
+app.jinja_env.filters["markdown"] = updates.render_markdown     # release notes on the Update page
 app.secret_key = bootstrap()
 BEHIND_PROXY = os.environ.get("PANEL_BEHIND_PROXY") == "1"   # set when Caddy is the only way in
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Update page: release notes are shown formatted (headings, lists, bold, code, links) instead of as raw Markdown.
+  Nothing from the notes is passed through as HTML.
+
 ## 1.2.0 (2026-12-26)
 
 - **Phones.** The sidebar becomes a bar at the top with a Menu button; the Devices list shows each device on two

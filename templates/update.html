@@ -28,7 +28,7 @@
 <div class="card">
   <div class="row between"><h2>What's new in {{ st.latest }}</h2>
     {% if st.url %}<a class="button" href="{{ st.url }}" target="_blank" rel="noopener">Release on GitHub</a>{% endif %}</div>
-  <pre class="notes">{{ st.notes or 'No release notes.' }}</pre>
+  <div class="notes md">{% if st.notes %}{{ st.notes|markdown }}{% else %}<p class="muted">No release notes.</p>{% endif %}</div>
 </div>
 {% endif %}
 
