@@ -41,6 +41,10 @@ document.addEventListener('keydown', function (e) {
 <div class="layout">
 <aside class="side">
   <a class="brand" href="{{ url_for('dashboard') }}">Oxidized Panel</a>
+  <button type="button" class="menu-btn" aria-expanded="false" aria-controls="side-menu"
+    onclick="const o = this.closest('.side').classList.toggle('open'); this.setAttribute('aria-expanded', o)">
+    {% if update %}<span class="dot" title="Update available"></span>{% endif %}<span aria-hidden="true">☰</span> Menu</button>
+  <div class="side-menu" id="side-menu">
   <nav>
     <h4>Backups</h4>
     <a href="{{ url_for('dashboard') }}" class="{{ 'on' if ep in ('dashboard','node','node_version','node_diff') }}">Devices</a>
@@ -88,6 +92,7 @@ document.addEventListener('keydown', function (e) {
       <span title="Times in the panel are shown in this time zone (TZ in docker-compose.yml)">{{ tz }}</span>
     </div>
   </div>
+  </div>
 </aside>
 {% else %}
 <button type="button" id="theme-btn" class="theme theme-float" onclick="cycleTheme()" title="Theme">◐ Auto</button>
@@ -95,6 +100,14 @@ document.addEventListener('keydown', function (e) {
 <main>
   {% block body %}{% endblock %}
 </main>
+<script>
+// Wide tables scroll sideways in their own box on small screens instead of widening the whole page.
+for (const tb of document.querySelectorAll('main table:not(.no-wrap)')) {
+  if (tb.parentElement.classList.contains('tscroll')) continue;
+  const w = document.createElement('div'); w.className = 'tscroll';
+  tb.parentNode.insertBefore(w, tb); w.appendChild(tb);
+}
+</script>
 <script>
 // Copy buttons: <button data-copy="element-id">. The clipboard API exists only on HTTPS pages and localhost, so
 // on plain http:// fall back to the older copy command; if the browser refuses that too, leave the text selected.

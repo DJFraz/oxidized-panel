@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Phones: the sidebar becomes a bar at the top with a Menu button; the Devices list shows each device on two lines;
+  wide tables scroll inside their own box instead of widening the page; fields no longer make the phone zoom in.
 - GitHub backup: Cambium (`cambium`, PMP 450) configs get the `.cfg` extension by default.
 
 ## 1.1.1 (2026-12-25)

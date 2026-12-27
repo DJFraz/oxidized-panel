@@ -75,7 +75,7 @@
 
 <form method="post" action="{{ url_for('action_next') }}" id="sel">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="which" value="selected">
-  <table id="nodes">
+  <table id="nodes" class="no-wrap">
     <thead><tr>
       {% if can('operator') %}<th class="cb"><input type="checkbox" id="selall" onclick="toggleAll(this)" title="Select all shown"></th>{% endif %}
       <th data-sort="name">Name</th><th data-sort="group">Group</th><th data-sort="tags">Tags</th><th data-sort="model">Model</th>
@@ -85,7 +85,7 @@
     {% for n in nodes %}
     <tr data-status="{{ n._status }}" data-name="{{ n.name }}" data-i="{{ loop.index0 }}">
       {% if can('operator') %}<td class="cb"><input type="checkbox" name="names" value="{{ n.name }}" onchange="countSel()"></td>{% endif %}
-      <td><a href="{{ url_for('node', full=n._full) }}">{{ n.name }}</a>{% if n.ip and n.ip != n.name %} <span class="muted">{{ n.ip }}</span>{% endif %}</td>
+      <td class="nm"><a href="{{ url_for('node', full=n._full) }}">{{ n.name }}</a>{% if n.ip and n.ip != n.name %} <span class="muted">{{ n.ip }}</span>{% endif %}</td>
       <td class="grp">{{ n.group or '' }}</td>
       <td class="tags">{% for tg in tags.get(n.name, []) %}<button type="button" class="badge tag" data-tag="{{ tg }}" onclick="filterTag(this.dataset.tag)">{{ tg }}</button> {% endfor %}</td>
       <td class="mdl">{{ n.model }}</td>
