@@ -128,7 +128,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <header>
       <div>
-        <h2 id="edtitle">Edit settings</h2>
+        <h2 id="edtitle" tabindex="-1">Edit settings</h2>
         <p class="muted" id="edsub"></p>
       </div>
       <button type="button" class="icon" onclick="closeEditor()" title="Close">✕</button>
@@ -371,7 +371,8 @@ function openEditor(names) {
   document.getElementById('tagin').value = '';
   renderChips(); updateCount();
   document.getElementById('editor').showModal();
-  (multi ? document.getElementById('tagin') : document.querySelector('#editor input[name=name]')).focus();
+  // Several devices: focus the title, not a field, so no suggestion list opens by itself.
+  (multi ? document.getElementById('edtitle') : document.querySelector('#editor input[name=name]')).focus();
 }
 function closeEditor() { document.getElementById('editor').close(); }
 function renderChips() {
