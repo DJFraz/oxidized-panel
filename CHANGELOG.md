@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- RouterOS binary backups (`.backup`): a Binary backup button on a RouterOS device's page downloads one, made on
+  the spot with the command account and deleted from the router afterwards; selecting devices on the Devices
+  page makes them as a job, downloaded as one zip. Optional password to encrypt them. Admins only. The files never
+  go into git, and a job's files are deleted from the panel a day later.
+- Editing several devices at once no longer opens the tag suggestions by itself.
+- README: screenshots of Backup health, the Restore window, a scheduled preset and the phone layout.
 - Devices on a phone: a Sort by control (name, group, tags, model, status, last run, time taken), remembered like
   the desktop column sort.
 - Notifications: a stale backup message gives the last good backup's date and the last attempt's result; a

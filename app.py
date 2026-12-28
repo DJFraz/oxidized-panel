@@ -919,6 +919,109 @@ def node_restore(full):
     return redirect(url_for("job", jid=jid))
 
 
+def _enc_password():
+    pw = request.form.get("enc_password", "")
+    if pw != request.form.get("enc_password2", pw):
+        raise ValueError("The two backup passwords don't match.")
+    return pw or None
+
+
+@app.post("/node-binary/<path:full>")
+@require("admin")
+def node_binary(full):
+    """Download a RouterOS binary backup (.backup) made on the spot with the command account. Not kept anywhere."""
+    nodes = {n["_full"]: n for n in nodes_or_flash()}
+    n = nodes.get(full)
+    back = redirect(url_for("node", full=full))
+    if n is None or device_kind(n["name"], n.get("model"))[0] != "routeros":
+        flash("Binary backups are only for MikroTik RouterOS devices that Oxidized lists.", "error")
+        return back
+    cfg, _err = core.load_config()
+    acc = core.resolve_access(cfg, core.load_state(), n["name"], n.get("model"), n.get("group"), "push")
+    if not acc["username"]:
+        flash("Set up the command account on the Credentials page first: a binary backup needs an account that can "
+              "write files on the router.", "error")
+        return back
+    if acc["vars"].get("ssh_proxy"):
+        flash("This device uses a jump host, which the panel can't use for this.", "error")
+        return back
+    try:
+        enc = _enc_password()
+        data = runner.binary_backup(n.get("ip") or n["name"], acc["vars"].get("ssh_port", 22), acc["username"],
+                                    acc["password"], enc)
+    except Exception as e:  # noqa: BLE001 - shown on the page
+        flash(f"Binary backup failed: {e}", "error")
+        return back
+    fname = f"{runner.safe_file_name(n['name'])}-{datetime.datetime.now().strftime('%Y%m%d-%H%M')}.backup"
+    log("binary backup downloaded", f"{n['name']} ({len(data)} bytes, {'encrypted' if enc else 'not encrypted'})")
+    return Response(data, mimetype="application/octet-stream", headers={"Content-Disposition": download_header(fname)})
+
+
+@app.post("/binary-backups")
+@require("admin")
+def binary_backups():
+    """Binary backups of the selected RouterOS devices, as a job."""
+    names = request.form.getlist("names")
+    by = {n["name"]: n for n in nodes_or_flash()}
+    picked = [by[x] for x in names if x in by]
+    ros = [n for n in picked if device_kind(n["name"], n.get("model"))[0] == "routeros"]
+    if not ros:
+        flash("None of the selected devices is a MikroTik RouterOS device.", "error")
+        return redirect(url_for("dashboard"))
+    try:
+        enc = _enc_password()
+        if enc is not None and not runner.BACKUP_PW_RE.match(enc):
+            raise ValueError("The backup password can have letters, digits and symbols, no spaces, up to 64.")
+        if enc and any(c in enc for c in "\"\\$"):
+            raise ValueError("The backup password can't contain \" \\ or $.")
+    except ValueError as e:
+        flash(str(e), "error")
+        return redirect(url_for("dashboard"))
+    cfg, _err = core.load_config()
+    st = core.load_state()
+    acc = {n["name"]: core.resolve_access(cfg, st, n["name"], n.get("model"), n.get("group"), "push") for n in ros}
+    targets = [{"name": n["name"], "ip": n.get("ip") or n["name"], "model": n.get("model"), "group": n.get("group")}
+               for n in ros]
+    jid = runner.start_binary_job(session["user"], targets, acc, enc)
+    skipped = len(picked) - len(ros)
+    log("binary backups started", f"job {jid}: {len(ros)} device(s), {'encrypted' if enc else 'not encrypted'}")
+    if skipped:
+        flash(f"{skipped} selected device{'s are' if skipped != 1 else ' is'} not RouterOS and {'were' if skipped != 1 else 'was'} left out.", "ok")
+    return redirect(url_for("job", jid=jid))
+
+
+@app.get("/jobs/<jid>/binary")
+@require("admin")
+def job_binary(jid):
+    """The job's .backup files: one (?name=) or all of them as a zip."""
+    import zipfile
+    try:
+        j = runner.load_job(jid)
+        d = runner.bin_dir(jid)
+    except (ValueError, FileNotFoundError):
+        abort(404)
+    files = (j.get("binary") or {}).get("files") or {}
+    files = {k: v for k, v in files.items() if os.path.exists(os.path.join(d, v))}
+    if not files:
+        flash("These backup files are gone: they're deleted a day after the job.", "error")
+        return redirect(url_for("job", jid=jid))
+    want = request.args.get("name")
+    if want:
+        if want not in files:
+            abort(404)
+        log("binary backup downloaded", f"{want} from job {jid}")
+        with open(os.path.join(d, files[want]), "rb") as f:
+            return Response(f.read(), mimetype="application/octet-stream",
+                            headers={"Content-Disposition": download_header(files[want])})
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for fname in files.values():
+            z.write(os.path.join(d, fname), fname)
+    log("binary backups downloaded", f"job {jid}: {len(files)} file(s)")
+    return Response(buf.getvalue(), mimetype="application/zip",
+                    headers={"Content-Disposition": download_header(f"binary-backups-{jid}.zip")})
+
+
 @app.route("/health", methods=["GET", "POST"])
 @require("viewer")
 def health_page():
@@ -1300,7 +1403,14 @@ def job(jid):
         return Response(f"Job {j['id']}: {j['name']}\nCommand:\n{j['command']}\n\n{text}", mimetype="text/plain",
                         headers={"Content-Disposition": f'attachment; filename="job-{j["id"]}.txt"'})
     groups = runner.group_results(j, loose=view == "loose") if view != "devices" else None
-    return render_template("job.html", j=j, counts=runner.summarize(j), view=view, groups=groups)
+    bin_left = None
+    if j.get("binary"):
+        try:
+            d = runner.bin_dir(j["id"])
+            bin_left = [k for k, v in j["binary"]["files"].items() if os.path.exists(os.path.join(d, v))]
+        except ValueError:
+            bin_left = []
+    return render_template("job.html", j=j, counts=runner.summarize(j), view=view, groups=groups, bin_left=bin_left)
 
 
 @app.post("/jobs/<jid>/stop")

@@ -378,3 +378,149 @@ def start_restore(user, target, text, action, from_line=None, delay=True, timeou
                                             access["password"], restore_text(text, action, delay), cmds, timeout),
                      daemon=True, name=f"restore-{jid}").start()
     return jid
+
+
+# --------------------------------------------------------------------------- RouterOS binary backups (.backup)
+
+BIN_DIR = os.path.join(core.DATA_DIR, "binary-backups")
+BIN_KEEP = 24 * 3600                      # a job's .backup files are deleted after a day
+BACKUP_PW_RE = re.compile(r"^[\x21-\x7e]{1,64}$")   # printable, no spaces or quotes problems below
+
+
+def _connect(host, port, username, password, timeout):
+    client = paramiko.SSHClient()
+    with _hk_lock:
+        if os.path.exists(KNOWN_HOSTS):
+            client.get_host_keys().load(KNOWN_HOSTS)
+    client.set_missing_host_key_policy(_RememberFirstKey())
+    try:
+        client.connect(host, port=int(port or 22), username=username, password=password, look_for_keys=False,
+                       allow_agent=False, timeout=timeout, banner_timeout=timeout, auth_timeout=timeout)
+    except paramiko.BadHostKeyException:
+        client.close()
+        raise RuntimeError(f"{host}'s SSH key has changed since the panel first connected, so nothing was sent. "
+                           "If the device was replaced or reset, forget its saved key on the Service page.") from None
+    return client
+
+
+def binary_backup(host, port, username, password, enc_password=None, timeout=60):
+    """Make a RouterOS binary backup on the device, download it over SFTP and delete it from the device.
+    Returns the file's bytes. enc_password encrypts the file (RouterOS asks for it when restoring)."""
+    if enc_password is not None and not BACKUP_PW_RE.match(enc_password):
+        raise ValueError("The backup password can have letters, digits and symbols, no spaces, up to 64.")
+    if enc_password and any(c in enc_password for c in "\"\\$"):
+        raise ValueError("The backup password can't contain \" \\ or $.")
+    name = "panel-" + secrets.token_hex(4)
+    opt = f'password="{enc_password}"' if enc_password else "dont-encrypt=yes"
+    client = _connect(host, port, username, password, timeout)
+    try:
+        _in, out, err = client.exec_command(f"/system backup save name={name} {opt}", timeout=timeout)
+        said = (out.read() + err.read()).decode("utf-8", "replace").replace("\r", "").strip()
+        if ERROR_RE.search(said) or "saved" not in said.lower():
+            said = said.replace(enc_password, "***") if enc_password else said
+            raise RuntimeError(f"RouterOS didn't save the backup: {said[:300] or 'no answer'}")
+        sftp = client.open_sftp()
+        try:
+            data = None
+            for path in (f"{name}.backup", f"flash/{name}.backup"):   # devices with a flash folder keep it there
+                try:
+                    with sftp.open(path, "rb") as f:
+                        data = f.read()
+                    break
+                except OSError:
+                    continue
+        finally:
+            sftp.close()
+        if not data:
+            raise RuntimeError("The backup was saved on the device but couldn't be downloaded over SFTP.")
+        return data
+    finally:
+        try:
+            _i, o, _e = client.exec_command(f'/file remove [find where name~"{name}"]', timeout=timeout)
+            o.read()
+        except Exception:  # noqa: BLE001, S110 - best effort: the device may have closed the session
+            pass
+        client.close()
+
+
+def bin_dir(jid):
+    if not JOB_ID_RE.match(jid or ""):
+        raise ValueError("bad job id")
+    return os.path.join(BIN_DIR, jid)
+
+
+def safe_file_name(name):
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._") or "device"
+
+
+def start_binary_job(user, targets, accesses, enc_password=None, threads=3, timeout=60):
+    """Binary backups of several RouterOS devices as a job; files go to panel-data/binary-backups/<job id>/ and are
+    deleted after BIN_KEEP. accesses: {name: core.resolve_access(..., "push")}. Returns the job id."""
+    jid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
+    job = {"id": jid, "name": f"Binary backups ({len(targets)} device{'s' if len(targets) != 1 else ''})",
+           "user": user, "created": _now(), "finished": None, "status": "running",
+           "command": "/system backup save " + ("password=*** (encrypted)" if enc_password else "dont-encrypt=yes")
+                      + ", then download over SFTP and delete it from the device",
+           "mode": "lines", "cred": "push", "threads": threads, "timeout": timeout, "stop_on_error": False,
+           "backup_after": False, "backups": None, "binary": {"files": {}, "encrypted": bool(enc_password),
+                                                               "expires": int(datetime.datetime.now().timestamp()) + BIN_KEEP},
+           "results": {t["name"]: {"ip": t["ip"], "model": t.get("model"), "group": t.get("group"),
+                                   "status": "pending", "output": "", "started": None, "ended": None}
+                       for t in targets}}
+    save_job(job)
+    d = bin_dir(jid)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+
+    def one(t):
+        name = t["name"]
+        acc = accesses.get(name) or {}
+
+        def update(**kw):
+            with _lock:
+                job["results"][name].update(kw)
+                save_job(job)
+        if not acc.get("username"):
+            update(status="error", output="No command account for this device (Credentials page).")
+            return
+        if acc["vars"].get("ssh_proxy"):
+            update(status="error", output="This device uses a jump host, which the panel can't use for this.")
+            return
+        update(status="running", started=_now())
+        try:
+            data = binary_backup(t["ip"], acc["vars"].get("ssh_port", 22), acc["username"], acc["password"],
+                                 enc_password, timeout)
+            fname = f"{safe_file_name(name)}-{stamp}.backup"
+            path = os.path.join(d, fname)
+            with open(path, "wb") as f:
+                f.write(data)
+            os.chmod(path, 0o600)
+            with _lock:
+                job["binary"]["files"][name] = fname
+            update(status="ok", output=f"Saved {fname} ({len(data):,} bytes).", ended=_now())
+        except Exception as e:  # noqa: BLE001 - report per device
+            update(status="error", output=f"{type(e).__name__}: {e}", ended=_now())
+
+    def run():
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(threads, 10))) as ex:
+                list(ex.map(one, targets))
+        finally:
+            with _lock:
+                job["status"] = "done"
+                job["finished"] = _now()
+                save_job(job)
+    threading.Thread(target=run, daemon=True, name=f"binary-{jid}").start()
+    return jid
+
+
+def clean_binary_backups(now=None):
+    """Delete job folders of .backup files older than BIN_KEEP. Returns how many folders were removed."""
+    import shutil
+    now = now or datetime.datetime.now().timestamp()
+    gone = 0
+    for d in glob.glob(os.path.join(BIN_DIR, "*")):
+        if os.path.isdir(d) and now - os.path.getmtime(d) > BIN_KEEP:
+            shutil.rmtree(d, ignore_errors=True)
+            gone += 1
+    return gone

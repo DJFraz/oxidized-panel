@@ -1,6 +1,6 @@
 """Backup health (stale warnings, config checks), scheduled presets and sending a saved RouterOS config back to the
 device. Run through tests/run.py (S = an empty temporary folder, P = the project folder)."""
-import os, re, subprocess, sys, threading, time, socket, datetime
+import os, re, subprocess, sys, threading, time, socket, datetime, json
 S = os.environ["S"]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import fakes
 W = S + "/work"; os.makedirs(W); os.makedirs(S + "/ox"); os.makedirs(S + "/data")
@@ -31,12 +31,19 @@ output: {default: git, git: {single_repo: true, repo: /home/oxidized/.config/oxi
 import paramiko
 HOSTKEY = paramiko.RSAKey.generate(2048)
 FILES, CMDS = {}, []
+FLASH = False
 class Handle(paramiko.SFTPHandle):
-    def __init__(self, path): super().__init__(); self.path = path; FILES[path] = b""
+    def __init__(self, path, new=True):
+        super().__init__(); self.path = path
+        if new: FILES[path] = b""
+    def read(self, offset, length): return FILES[self.path][offset:offset + length]
     def write(self, offset, data): FILES[self.path] = FILES[self.path][:offset] + data; return paramiko.SFTP_OK
     def stat(self): a = paramiko.SFTPAttributes(); a.st_size = len(FILES[self.path]); return a
 class SftpIf(paramiko.SFTPServerInterface):
-    def open(self, path, flags, attr): return Handle(path.lstrip("/"))
+    def open(self, path, flags, attr):
+        p = path.lstrip("/")
+        if flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT): return Handle(p)
+        return Handle(p, new=False) if p in FILES else paramiko.SFTP_NO_SUCH_FILE
     def stat(self, path):
         p = path.lstrip("/")
         if p not in FILES: return paramiko.SFTP_NO_SUCH_FILE
@@ -51,6 +58,15 @@ class SrvIf(paramiko.ServerInterface):
         def respond():
             time.sleep(0.05)
             out = "line 3: expected end of command (line 3 column 5)\n" if "from-line=3" in c else f"done: {c}\n"
+            m = re.match(r"/system backup save name=(\S+) (.*)$", c)
+            if m:
+                where = "flash/" if FLASH else ""
+                FILES[where + m.group(1) + ".backup"] = b"BINARY-BACKUP " + m.group(2).encode()
+                out = "Configuration backup saved\n"
+            m = re.match(r'/file remove \[find where name~"(\S+)"\]', c)
+            if m:
+                for k in [k for k in FILES if m.group(1) in k]: del FILES[k]
+                out = ""
             ch.sendall(out.encode()); ch.send_exit_status(0); ch.close()
         threading.Thread(target=respond, daemon=True).start(); return True
 ssock = socket.socket(); ssock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); ssock.bind(("127.0.0.1", 0)); ssock.listen(20)
@@ -390,7 +406,59 @@ core.update_state(lambda s: s.__setitem__("edgeos_wide", True))
 ch, notes = core.sync_model_patches(); assert not ch and "your own" in notes[0] and open(MP).read().startswith("class Edgeos")
 os.remove(MP); assert core.sync_model_patches()[0]
 
-# ---------- 8. notification settings keep the new events
+# ---------- 8. RouterOS binary backups
+core.update_state(lambda st: st["push_creds"].__setitem__("default", {"username": "pushuser", "password": "pushpw"}))
+data = runner.binary_backup("127.0.0.1", SSHP, "pushuser", "pushpw", None, 10)
+assert data == b"BINARY-BACKUP dont-encrypt=yes" and not [k for k in FILES if k.endswith(".backup")], "downloaded and removed"
+FLASH = True
+assert runner.binary_backup("127.0.0.1", SSHP, "pushuser", "pushpw", "s3cret!", 10) == b'BINARY-BACKUP password="s3cret!"'
+assert not [k for k in FILES if k.endswith(".backup")]
+FLASH = False
+for bad in ("has space", 'q"uote', "a$b", "x" * 65):
+    try: runner.binary_backup("127.0.0.1", SSHP, "pushuser", "pushpw", bad, 10); raise AssertionError(bad)
+    except ValueError: pass
+# device page: button and window for RouterOS admins only
+h = get("/node/core/core-1"); assert "openBinary()" in h and 'id="bindlg"' in h
+assert "openBinary()" not in get("/node/olt/olt-1")
+# one device: the file comes straight back, nothing kept
+r = c.post("/node-binary/core/core-1", data={"csrf": csrf(h), "enc_password": "", "enc_password2": ""})
+assert r.status_code == 200 and r.data == b"BINARY-BACKUP dont-encrypt=yes", (r.status_code, r.data[:200])
+assert re.search(r'filename="core-1-\d{8}-\d{4}\.backup"', r.headers["Content-Disposition"])
+assert not os.path.exists(S + "/data/binary-backups") or not os.listdir(S + "/data/binary-backups")
+r = c.post("/node-binary/core/core-1", data={"csrf": csrf(h), "enc_password": "abc", "enc_password2": "abd"})
+assert r.status_code == 302 and "passwords don&#39;t match" in get("/node/core/core-1")
+r = c.post("/node-binary/olt/olt-1", data={"csrf": csrf(h)}); assert r.status_code == 302
+assert "only for MikroTik RouterOS" in get("/node/olt/olt-1")
+# several devices: a job, files kept for a day, zip download; non-RouterOS left out
+core.update_state(lambda st: st["overrides"].__setitem__("core-2", {"ssh_port": str(SSHP)}))
+h = get("/"); assert 'onclick="openBinary(selectedNames())"' in h and 'action="/binary-backups"' in h
+r = c.post("/binary-backups", data={"csrf": csrf(h), "names": ["core-1", "core-2", "olt-1"], "enc_password": "pw-123",
+                                    "enc_password2": "pw-123"})
+jid = r.headers["Location"].rsplit("/", 1)[1]
+for _ in range(100):
+    j = runner.load_job(jid)
+    if j["status"] == "done": break
+    time.sleep(0.1)
+assert set(j["results"]) == {"core-1", "core-2"} and all(x["status"] == "ok" for x in j["results"].values()), j["results"]
+assert j["binary"]["encrypted"] and "pw-123" not in json.dumps(j), "the password is never stored"
+d = S + "/data/binary-backups/" + jid; assert sorted(os.listdir(d)) == sorted(j["binary"]["files"].values())
+assert oct(os.stat(d).st_mode & 0o777) == "0o700" and all(oct(os.stat(d + "/" + f).st_mode & 0o777) == "0o600" for f in os.listdir(d))
+h = get(f"/jobs/{jid}"); assert "Download all (2, .zip)" in h and "Encrypted with the password" in h and ">Stop<" not in h
+import zipfile, io as _io
+r = c.get(f"/jobs/{jid}/binary"); z = zipfile.ZipFile(_io.BytesIO(r.data))
+assert len(z.namelist()) == 2 and z.read(z.namelist()[0]).startswith(b'BINARY-BACKUP password="pw-123"')
+r = c.get(f"/jobs/{jid}/binary?name=core-2"); assert r.data.startswith(b"BINARY-BACKUP")
+assert c.get(f"/jobs/{jid}/binary?name=../../etc").status_code == 404
+assert c.get("/jobs/..%2F..%2Fetc/binary").status_code == 404
+assert c2.get(f"/jobs/{jid}/binary").status_code in (302, 403), "viewers can't download them"
+assert runner.clean_binary_backups() == 0
+assert runner.clean_binary_backups(now=time.time() + 2 * 86400) == 1 and not os.path.exists(d)
+r = c.get(f"/jobs/{jid}/binary"); assert r.status_code == 302 and "deleted a day after" in get(f"/jobs/{jid}")
+r = c.post("/binary-backups", data={"csrf": csrf(get("/")), "names": ["olt-1"]})
+assert "None of the selected devices" in get("/")
+assert "binary backup downloaded" in open(S + "/data/audit.log").read()
+
+# ---------- 9. notification settings keep the new events
 post("/notifications", {"action": "save", "ev_fail": "1", "ev_stale": "1", "email_port": "587"})
 ev = core.load_state()["notify"]["events"]; assert ev["stale"] and not ev["check"] and not ev["job"] and ev["fail"]
 print("ok")

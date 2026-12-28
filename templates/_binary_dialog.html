@@ -1,0 +1,50 @@
+{# Password window for RouterOS binary backups. action: where to post; names: hidden "names" inputs added by JS. #}
+<dialog id="bindlg" class="modal">
+  <form method="post" action="{{ bin_action }}" class="dlg" id="binform">
+    <header>
+      <div><h2 id="bintitle" tabindex="-1">Binary backup</h2>
+        <p class="muted" id="binsub">A RouterOS <code>.backup</code> file, made now with the command account.</p></div>
+      <button type="button" class="icon" onclick="this.closest('dialog').close()" title="Close">✕</button>
+    </header>
+    <div class="body">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div id="binnames"></div>
+      <p>Unlike the saved text configs, a <code>.backup</code> also holds users, passwords, certificates and keys. It's for loading back onto the same router (<code>/system backup load</code>): it carries that router's MAC addresses. To move a config to other hardware, use the saved text config.</p>
+      <div class="form-grid">
+        <label>Password (optional) <input type="password" name="enc_password" autocomplete="new-password" maxlength="64"></label>
+        <label>Password again <input type="password" name="enc_password2" autocomplete="new-password" maxlength="64"></label>
+      </div>
+      <p class="muted help">With a password the file is encrypted and RouterOS asks for it when loading. Without one,
+        anyone with the file can read the passwords in it. The panel doesn't keep the password.</p>
+      <p class="muted help" id="binhow">The panel saves the backup on the router, downloads it over SSH and deletes it
+        from the router.</p>
+    </div>
+    <footer>
+      <span></span>
+      <div class="row">
+        <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+        <button class="primary" id="bingo">Download</button>
+      </div>
+    </footer>
+  </form>
+</dialog>
+<script>
+function openBinary(names) {
+  const box = document.getElementById('binnames'); box.innerHTML = '';
+  for (const n of names || []) { const i = document.createElement('input'); i.type = 'hidden'; i.name = 'names'; i.value = n; box.appendChild(i); }
+  if (names && names.length) {
+    document.getElementById('bintitle').textContent = `Binary backups of ${names.length} device${names.length > 1 ? 's' : ''}`;
+    document.getElementById('binsub').textContent = 'RouterOS .backup files, made now with the command account. Devices that aren\'t RouterOS are left out.';
+    document.getElementById('binhow').textContent = 'This runs as a job: each file is saved on its router, downloaded over SSH and deleted from the router. The job page then offers them as one .zip for a day.';
+    document.getElementById('bingo').textContent = 'Start';
+  }
+  const d = document.getElementById('bindlg'); d.showModal(); document.getElementById('bintitle').focus();
+  document.getElementById('binform').onsubmit = () => {
+    const f = document.getElementById('binform');
+    if (f.enc_password.value !== f.enc_password2.value) { alert('The two passwords don\'t match.'); return false; }
+    if (!names || !names.length) setTimeout(() => d.close(), 300);   // a single download: the page stays
+    return true;
+  };
+}
+document.getElementById('bindlg').addEventListener('click', (e) => { if (e.target.id === 'bindlg') e.target.close(); });
+</script>

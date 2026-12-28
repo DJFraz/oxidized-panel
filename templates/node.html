@@ -7,6 +7,7 @@
   <h1>{{ name }}</h1>
   <div class="row">
     {% if have_repo %}<button type="button" onclick="document.getElementById('restoredlg').showModal()">Restore</button>{% endif %}
+    {% if can('admin') and n and kind == 'routeros' %}<button type="button" onclick="openBinary()" title="Download a RouterOS .backup file, made now">Binary backup</button>{% endif %}
     {% if can('operator') %}
     <a class="button" href="{{ url_for('commands', names=name) }}">Run command</a>
     <form method="post" action="{{ url_for('action_next') }}" class="inline">
@@ -273,6 +274,9 @@ function rsUpdate() {
 rsUpdate();
 {% endif %}
 </script>
+{% endif %}
+{% if can('admin') and n and kind == 'routeros' %}
+{% with bin_action=url_for('node_binary', full=full) %}{% include "_binary_dialog.html" %}{% endwith %}
 {% endif %}
 <script src="{{ url_for('static', filename='suggest.js') }}"></script>
 <script>{ const t = document.querySelector('input[name=tags]'); if (t) suggest(t, {{ tag_items|tojson }}, {multi: true});

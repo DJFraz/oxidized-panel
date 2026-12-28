@@ -381,6 +381,8 @@ def start_background():
                 if core.sync_model_patches()[0]:   # e.g. just updated to a panel with a new patch
                     core.restart_oxidized()
                 core.clear_waiting_crash()
+                import runner           # imported here, as ghsync below
+                runner.clean_binary_backups()     # .backup files from jobs are kept for a day
             except Exception:  # noqa: BLE001, S110
                 pass
             try:

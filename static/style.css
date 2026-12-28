@@ -490,4 +490,4 @@ ul.tight { margin: 6px 0 0; padding-left: 18px; }
   .phone-sort select { flex: 1; width: auto; margin: 0; }
   .phone-sort button { white-space: nowrap; }
 }
-#edtitle:focus { outline: none; }
+#edtitle:focus, #bintitle:focus { outline: none; }

@@ -16,6 +16,10 @@ instructions (RouterOS, EdgeOS, EdgeSwitch, airOS, plus general steps) and the d
 | What changed, version by version | Every change across all devices |
 | ![Search every config](docs/screenshots/search.png) | ![A command job's results](docs/screenshots/job.png) |
 | Search every config | Run commands on many devices, results grouped |
+| ![Backup health and config checks](docs/screenshots/health.png) | ![Restore window on a device page](docs/screenshots/restore.png) |
+| Backup health and config checks | Restore commands filled in for the device, or sent by the panel |
+| ![A scheduled preset](docs/screenshots/schedule.png) | ![Devices on a phone](docs/screenshots/phone.png) |
+| Presets on a schedule: hourly, daily, chosen days or monthly | Works on a phone |
 
 A dark theme follows your system setting, or pick light or dark yourself ([screenshot](docs/screenshots/devices-dark.png)). The screenshots use made-up
 devices and documentation addresses.
@@ -33,6 +37,9 @@ devices and documentation addresses.
   EdgeSwitch, airOS, and general steps for any other model), filled in with the device's address and file
 * RouterOS: the panel can send any saved version back to the router itself (upload only, dry run, import, or a
   full reset and restore), with the command account
+* RouterOS binary backups (`.backup`, which also hold users, passwords and keys): download one from a device's
+  page, or make them for the selected devices and download a zip; optionally encrypted. They aren't kept in git,
+  and a zip's files are deleted from the panel after a day
 * Backup health: a warning when a device has had no good backup for too long
 * Config checks: rules each device's config must (or must not) contain, by model, group or tag, with the devices
   that fail them

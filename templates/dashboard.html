@@ -116,12 +116,14 @@
   <b id="selcount">0 selected</b>
   <button type="submit" form="sel">Back up</button>
   <button type="button" onclick="runOnSelected()">Run command</button>
-  {% if can('admin') %}<button type="button" class="primary" onclick="openEditor(selectedNames())">Edit settings</button>{% endif %}
+  {% if can('admin') %}<button type="button" onclick="openBinary(selectedNames())" title="RouterOS .backup files of the selected devices">Binary backup</button>
+  <button type="button" class="primary" onclick="openEditor(selectedNames())">Edit settings</button>{% endif %}
   <button type="button" class="icon" title="Clear selection" onclick="clearSel()">✕</button>
 </div>
 {% endif %}
 
 {% if can('admin') %}
+{% with bin_action=url_for('binary_backups') %}{% include "_binary_dialog.html" %}{% endwith %}
 <script id="devinfo" type="application/json">{{ devinfo|tojson }}</script>
 <dialog id="editor" class="modal">
   <form method="post" action="{{ url_for('devices_settings') }}" id="edform" onsubmit="return submitEditor()">
