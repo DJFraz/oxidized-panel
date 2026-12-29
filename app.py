@@ -990,6 +990,9 @@ def node_binary(full):
         return redirect(url_for("node", full=full) + "#binary")
     log("binary backup downloaded", f"{n['name']} ({len(data)} bytes, {'encrypted' if enc else 'not encrypted'})"
         + (f"; copy kept as {fname}" if keep else ""))
+    if keep:                      # shown when the page reloads to list the new file
+        flash(f"Binary backup saved on the panel and downloaded: {fname} ({len(data) / 1024:.1f} KB, encrypted).",
+              "ok")
     return Response(data, mimetype="application/octet-stream", headers={"Content-Disposition": download_header(fname)})
 
 

@@ -665,6 +665,7 @@ r = c.post("/node-binary/core/core-1", data={"csrf": csrf(get("/node/core/core-1
 assert r.status_code == 200 and r.data == b'BINARY-BACKUP password="Bin-Pass-1"', r.data[:100]
 now_kept = runner.kept_backups("core-1"); assert len(now_kept) == 3 and now_kept[0]["file"] not in before
 assert now_kept[0]["file"] in r.headers["Content-Disposition"]
+assert "saved on the panel and downloaded" in get("/node/core/core-1"), "shown when the page reloads"
 time.sleep(1.05)
 r = c.post("/node-binary/core/core-1", data={"csrf": csrf(get("/node/core/core-1")), "keep_copy": "1", "download": "1",
                                              "enc_password": "Other-9", "enc_password2": "Other-9"})

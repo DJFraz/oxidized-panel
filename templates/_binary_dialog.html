@@ -63,9 +63,29 @@ function openBinary(names) {
     if (f.keep_copy.checked && !f.enc_password.value && !BIN_PAGE_PW) {
       alert('A kept copy is always encrypted: type a password (or set one on the Binary backups page).'); return false;
     }
-    if (!binJob && f.download.checked) setTimeout(() => d.close(), 300);   // a download: the page stays
-    return true;
+    const go = document.getElementById('bingo');
+    go.disabled = true; go.textContent = binJob ? 'Starting…' : 'Backing up…';
+    if (binJob || !f.download.checked) return true;      // the panel answers with a page: let the browser go there
+    binDownload(f, d, go);                               // a file: fetch it, save it, then show the updated list
+    return false;
   };
+}
+async function binDownload(f, d, go) {
+  try {
+    const r = await fetch(f.action, {method: 'POST', body: new FormData(f), credentials: 'same-origin'});
+    const cd = r.headers.get('Content-Disposition') || '';
+    if (!r.ok || !cd.startsWith('attachment')) { location.href = r.url; return; }   // an error message on the page
+    const m = cd.match(/filename\*=UTF-8''([^;]+)/) || cd.match(/filename="([^"]+)"/);
+    const url = URL.createObjectURL(await r.blob()), a = document.createElement('a');
+    a.href = url; a.download = m ? decodeURIComponent(m[1]) : 'backup.backup';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    if (f.keep_copy.checked) {           // show the new file in the list
+      setTimeout(() => { location.hash = 'binary'; location.reload(); }, 800);
+    } else { d.close(); go.disabled = false; binOpts(); }
+  } catch (e) {
+    alert('The binary backup failed: ' + e.message); go.disabled = false; binOpts();
+  }
 }
 document.getElementById('bindlg').addEventListener('click', (e) => { if (e.target.id === 'bindlg') e.target.close(); });
 </script>
