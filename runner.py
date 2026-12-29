@@ -12,6 +12,7 @@ import os
 import re
 import secrets
 import threading
+import time
 
 import paramiko
 
@@ -290,15 +291,127 @@ def restore_commands(action, from_line=None, fname=RESTORE_FILE):
     return []
 
 
-def restore_text(text, action, delay=True):
-    """The file to upload: the saved export, with a short wait first for a full restore so interfaces are up."""
+LOG_TAG = "panel restore"      # + the job's short id: what the router logs for this run
+RESET_FIRST_WAIT = 20          # seconds before looking for the router after a reset
+RESET_UP_LIMIT = 360           # how long the router may take to answer SSH again
+RESET_SCRIPT_LIMIT = 180       # then how long the restore script may take (RouterOS stops it after a few minutes)
+RESET_POLL = 10
+
+
+def _menu_line(line):
+    """An export's menu line ("/ip dhcp-client"): a path, no command arguments."""
+    return line.startswith("/") and "=" not in line and "[" not in line and '"' not in line
+
+
+def wrap_script(text, tag=LOG_TAG):
+    """The export with every command wrapped so a line that fails is logged on the router and the script carries
+    on. Menu lines stay as they are (RouterOS keeps the menu for commands inside :do). Long lines that the export
+    split with a trailing backslash are joined first."""
+    out, cmd, start, menu = [], None, 0, ""
+    src = text.replace("\r\n", "\n").split("\n")
+
+    def flush():
+        if cmd is None:
+            return
+        verb = cmd.split(None, 1)[0] if cmd.split() else ""
+        what = re.sub(r"[^A-Za-z0-9 /_.-]", "", f"{menu} {verb}".strip())[:80]
+        out.append(f':do {{ {cmd} }} on-error={{ :log warning "{tag}: line {start} failed ({what})" }}')
+
+    for i, line in enumerate(src, 1):
+        if cmd is not None:                       # continuation of a split line
+            cmd += line.lstrip()
+            if cmd.endswith("\\"):
+                cmd = cmd[:-1]
+                continue
+            flush()
+            cmd = None
+            continue
+        s = line.strip()
+        if not s or s.startswith("#"):
+            out.append(line)
+        elif _menu_line(s):
+            menu = s
+            out.append(s)
+        else:
+            cmd, start = s, i
+            if cmd.endswith("\\"):
+                cmd = cmd[:-1]
+                continue
+            flush()
+            cmd = None
+    flush()
+    return "\n".join(out)
+
+
+def restore_text(text, action, delay=True, carry=False, tag=LOG_TAG):
+    """The file to upload: the saved export (each command wrapped to carry on past errors, if asked), with a short
+    wait first for a full restore so interfaces are up, and a line at the end that tells the panel it finished."""
     text = text.replace("\r\n", "\n")
-    if action == "reset" and delay:
-        text = ":delay 15s\n" + text
+    if carry and action in ("import", "reset"):
+        text = wrap_script(text, tag)
+    if action == "reset":
+        if delay:
+            text = ":delay 15s\n" + text
+        text = text.rstrip("\n") + f'\n:log info "{tag}: finished"\n'
     return text
 
 
-def _restore(job, host, port, username, password, text, cmds, timeout):
+def _read_log(client, tag, timeout, also=""):
+    q = f'/log print without-paging where message~"{tag}' + (f"|{also}" if also else "") + '"'
+    _i, o, _e = client.exec_command(q, timeout=timeout)
+    return [x.strip() for x in o.read().decode("utf-8", "replace").replace("\r", "").split("\n") if x.strip()]
+
+
+def _after_reset(host, port, username, password, timeout, out, tag=LOG_TAG):
+    """After a full restore: wait for the router to answer again (accepting its new SSH key: a reset makes one),
+    then read what the restore script logged. Returns "ok" or "warning"."""
+    forget_host_keys(host)
+    out.append(f"\n>>> waiting for {host} to come back (up to {RESET_UP_LIMIT // 60} minutes)…\n")
+    time.sleep(RESET_FIRST_WAIT)
+    t0, client = time.time(), None
+    while time.time() - t0 < RESET_UP_LIMIT:
+        try:
+            client = _connect(host, port, username, password, min(timeout, 15))
+            break
+        except RuntimeError:                  # caught the old key just before the reboot: forget it again
+            forget_host_keys(host)
+        except Exception:  # noqa: BLE001 - still rebooting
+            pass
+        time.sleep(RESET_POLL)
+    if client is None:
+        out.append(f">>> {host} didn't answer SSH within {RESET_UP_LIMIT // 60} minutes. Check it from the console: "
+                   "the restore may have changed its address or turned SSH off.\n")
+        return "warning"
+    out.append(f">>> {host} is back (it has a new SSH key after the reset; the panel saved it).\n")
+    lines, t1 = [], time.time()
+    try:
+        while True:
+            lines = _read_log(client, tag, timeout, "run-after-reset")
+            done = any(f"{tag}: finished" in x for x in lines) or any("run-after-reset" in x for x in lines)
+            if done or time.time() - t1 > RESET_SCRIPT_LIMIT:
+                break
+            time.sleep(RESET_POLL)
+    finally:
+        client.close()
+    failed = [x for x in lines if "failed" in x or "error" in x.lower()]
+    finished = any(f"{tag}: finished" in x for x in lines)
+    if lines:
+        out.append(">>> from the router's log:\n" + "\n".join(lines) + "\n")
+    if finished and not failed:
+        out.append(">>> The restore script ran to the end with no errors.\n")
+        return "ok"
+    if finished:
+        out.append(f">>> The restore script ran to the end, but {len(failed)} line{'s' if len(failed) != 1 else ''} "
+                   "failed (above). Check those settings on the router.\n")
+    else:
+        out.append(">>> The restore script stopped before the end (see the error above), so the settings after "
+                   "that line weren't applied. Turn on \"Carry on past lines that fail\" to restore the rest, or "
+                   "fix the line on the router.\n" if failed else
+                   ">>> The panel didn't see the restore script finish. Check the router's log.\n")
+    return "warning"
+
+
+def _restore(job, host, port, username, password, text, cmds, timeout, tag=LOG_TAG):
     name = next(iter(job["results"]))
 
     def update(**kw):
@@ -343,8 +456,16 @@ def _restore(job, host, port, username, password, text, cmds, timeout):
             except OSError:                     # the router dropped the session: expected when it resets
                 o = ""
             out.append(o.replace("\r", "") or "(no output)\n")
+        if any("reset-configuration" in c for c in cmds):
+            status = _after_reset(host, port, username, password, timeout, out, tag)
+        elif job["restore"].get("carry") and any(c.startswith("/import") for c in cmds):
+            failed = [x for x in _read_log(client, tag, timeout) if "failed" in x]
+            if failed:
+                out.append(f"\n>>> {len(failed)} line{'s' if len(failed) != 1 else ''} failed and {'were' if len(failed) != 1 else 'was'}"
+                           " skipped (from the router's log):\n" + "\n".join(failed) + "\n")
+                status = "warning"
         text_out = "".join(out)
-        if (ERROR_RE.search(text_out) or re.search(r"^\s*(failure|error)\b", text_out, re.I | re.M)
+        if status == "ok" and (ERROR_RE.search(text_out) or re.search(r"^\s*(failure|error)\b", text_out, re.I | re.M)
                 or re.search(r"\(line \d+ column \d+\)", text_out)):     # RouterOS names the failing line
             status = "warning"
             hint = import_hint(text_out, text)
@@ -384,23 +505,27 @@ def import_hint(output, script):
     return msg
 
 
-def start_restore(user, target, text, action, from_line=None, delay=True, timeout=60, access=None, version=""):
+def start_restore(user, target, text, action, from_line=None, delay=True, timeout=60, access=None, version="",
+                  carry=False):
     """Upload a saved config to one RouterOS device and run the chosen action, as a job. access: the command
     account from core.resolve_access(). Returns the job id."""
     if action not in RESTORE_ACTIONS:
         raise ValueError("Unknown restore action.")
     cmds = restore_commands(action, from_line)
     jid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
-    shown = [f"(upload version {version[:8]} as {RESTORE_FILE})"] + cmds
+    carry = carry and action in ("import", "reset")
+    tag = f"{LOG_TAG} {jid[-6:]}"
+    shown = ([f"(upload version {version[:8]} as {RESTORE_FILE}"
+              + (", each line set to carry on past errors)" if carry else ")")] + cmds)
     job = {"id": jid, "name": f"Restore {target['name']}: {RESTORE_ACTIONS[action].lower()}", "user": user,
            "created": _now(), "finished": None, "status": "running", "command": "\n".join(shown), "mode": "lines",
            "cred": "push", "threads": 1, "timeout": timeout, "stop_on_error": True, "backup_after": False,
-           "backups": None, "restore": {"action": action, "version": version, "from_line": from_line},
+           "backups": None, "restore": {"action": action, "version": version, "from_line": from_line, "carry": carry},
            "results": {target["name"]: {"ip": target["ip"], "model": target.get("model"), "group": target.get("group"),
                                         "status": "pending", "output": "", "started": None, "ended": None}}}
     save_job(job)
     threading.Thread(target=_restore, args=(job, target["ip"], access["vars"].get("ssh_port", 22), access["username"],
-                                            access["password"], restore_text(text, action, delay), cmds, timeout),
+                                            access["password"], restore_text(text, action, delay, carry, tag), cmds, timeout, tag),
                      daemon=True, name=f"restore-{jid}").start()
     return jid
 

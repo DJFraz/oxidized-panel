@@ -222,13 +222,24 @@
         <div id="rs-opt-import" class="field" hidden>
           <label>Start from line (optional) <input name="from_line" inputmode="numeric" placeholder="1"></label>
           <p class="muted help">To carry on after a line that failed last time.</p>
+          <label class="check"><input type="checkbox" name="carry_import" value="1"> Carry on past lines that fail</label>
+          <p class="muted help">Each failed line is written to the router's log and listed in the job, and the rest
+            still runs. Careful on a configured router: items without a name, like firewall rules, are added a second
+            time.</p>
         </div>
         <div id="rs-opt-reset" hidden>
-          <p class="flash error"><b>The router resets and drops off the network</b> until the file has run, and
-            the panel can't see whether it worked. Do this only with a way back in (console, MAC-Winbox, someone on
-            site). Users and passwords stay (<code>keep-users=yes</code>).</p>
+          <p class="flash error"><b>The router resets and drops off the network</b> until the file has run. Do this
+            only with a way back in (console, MAC-Winbox, someone on site). Users and passwords stay
+            (<code>keep-users=yes</code>). The panel waits up to 6 minutes for the router to come back, then reports
+            from its log whether the restore finished and which lines failed. A reset gives the router a new SSH key;
+            the panel saves it.</p>
           <label class="check"><input type="checkbox" name="delay" value="1" checked> Wait 15 seconds before loading,
             so interfaces are up</label>
+          <label class="check"><input type="checkbox" name="carry_reset" value="1" checked> Carry on past lines that
+            fail</label>
+          <p class="muted help">Without it, the first line that fails stops the restore and the rest isn't applied.
+            Some routers recreate an item after a reset (a CHR adds a DHCP client on ether1), so its line in the saved
+            config fails.</p>
         </div>
         <p class="muted help" id="rs-note-import" hidden>Runs on the live router and adds the file's settings to
           what's there. For putting back settings the router has lost. Onto a router that still has them it stops at

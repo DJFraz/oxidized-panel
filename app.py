@@ -915,7 +915,7 @@ def node_restore(full):
     jid = runner.start_restore(session["user"], {"name": name, "ip": n.get("ip") or name, "model": n.get("model"),
                                                  "group": n.get("group")},
                                text, action, from_line=from_line, delay=bool(request.form.get("delay")),
-                               access=acc, version=oid)
+                               access=acc, version=oid, carry=bool(request.form.get(f"carry_{action}")))
     log("config sent to device", f"{name}: {runner.RESTORE_ACTIONS[action]}, version {oid[:8]}, job {jid}")
     return redirect(url_for("job", jid=jid))
 

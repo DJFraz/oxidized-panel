@@ -31,6 +31,7 @@ output: {default: git, git: {single_repo: true, repo: /home/oxidized/.config/oxi
 import paramiko
 HOSTKEY = paramiko.RSAKey.generate(2048)
 FILES, CMDS = {}, []
+RAN_SRC, FINISH = "", True          # the saved config being restored (its lines with fail-me "fail"); script finishes
 FLASH = False
 class Handle(paramiko.SFTPHandle):
     def __init__(self, path, new=True):
@@ -63,6 +64,19 @@ class SrvIf(paramiko.ServerInterface):
                 where = "flash/" if FLASH else ""
                 FILES[where + m.group(1) + ".backup"] = b"BINARY-BACKUP " + m.group(2).encode()
                 out = "Configuration backup saved\n"
+            if c.startswith("/log print"):        # what the uploaded restore script would have logged
+                tag = re.search(r'message~"([^"|]+)', c).group(1)
+                script = FILES.get("panel-restore.rsc", b"").decode()
+                logged = [f'12:00:0{i % 10} script,warning {m2}' for i, m2 in
+                          enumerate(re.findall(r'on-error=\{ :log warning "([^"]+)" \}', script))
+                          if tag in m2 and any("fail-me" in ln and m2.split(": line ")[1].split()[0] == str(n)
+                                               for n, ln in enumerate(RAN_SRC.split("\n"), 1))]
+                if FINISH and f'{tag}: finished' in script:
+                    logged.append(f"12:00:30 script,info {tag}: finished")
+                if not FINISH:
+                    logged.append("12:00:20 system,error,critical error while running run-after-reset script: failure: "
+                                  "client with such name already exists (/ip/dhcp-client/add; line 3)")
+                out = "\n".join(logged) + "\n"
             m = re.match(r'/file remove \[find where name~"(\S+)"\]', c)
             if m:
                 for k in [k for k in FILES if m.group(1) in k]: del FILES[k]
@@ -373,10 +387,42 @@ j = wait(r.headers["Location"]); assert j["results"]["core-1"]["status"] == "war
 assert CMDS[-1] == "/import file-name=panel-restore.rsc verbose=yes from-line=3"
 assert FILES["panel-restore.rsc"].decode() == RSC2
 # full restore: delay line first, keep-users
+runner.RESET_FIRST_WAIT, runner.RESET_POLL = 0, 0.2
 r = post("/node-restore/core/core-1", {"oid": v2, "action": "reset", "delay": "1", "confirm": "core-1"})
 j = wait(r.headers["Location"])
 assert FILES["panel-restore.rsc"].decode().startswith(":delay 15s\n/ip service")
-assert CMDS[-1].startswith("/system reset-configuration no-defaults=yes skip-backup=yes keep-users=yes run-after-reset=panel-restore.rsc")
+assert [x for x in CMDS if x.startswith("/system reset")][-1].startswith("/system reset-configuration no-defaults=yes skip-backup=yes keep-users=yes run-after-reset=panel-restore.rsc")
+assert CMDS[-1].startswith("/log print")
+j = runner.load_job(r.headers["Location"].rsplit("/", 1)[1])
+out = j["results"]["core-1"]["output"]
+assert j["results"]["core-1"]["status"] == "ok" and "ran to the end with no errors" in out and "is back" in out, out
+assert j["restore"]["carry"] is False and FILES["panel-restore.rsc"].decode().rstrip().endswith(': finished"')
+# wrapping: menu lines kept, commands wrapped, split lines joined, tag and line numbers
+w = runner.wrap_script("# c\n/ip address\nadd address=192.0.2.1/24 \\\n    interface=ether1\nset [ find ] disabled=no\n/system identity\nset name=x\n", "T")
+assert w.rstrip("\n").split("\n") == ["# c", "/ip address",
+    ':do { add address=192.0.2.1/24 interface=ether1 } on-error={ :log warning "T: line 3 failed (/ip address add)" }',
+    ':do { set [ find ] disabled=no } on-error={ :log warning "T: line 5 failed (/ip address set)" }', "/system identity",
+    ':do { set name=x } on-error={ :log warning "T: line 7 failed (/system identity set)" }'], w
+assert runner.restore_text("x\n", "dryrun", carry=True) == "x\n", "a dry run is sent as saved"
+# full restore that carries on: one line fails, the rest runs -> warning listing it
+RAN_SRC = RSC2.replace("set ftp disabled=yes", "set ftp disabled=yes fail-me")
+v3 = save("core/core-1", RAN_SRC, "2026-12-21T10:00:00+00:00"); _g("push", "-q", S + "/ox/configs.git", "master")
+r = post("/node-restore/core/core-1", {"oid": v3, "action": "reset", "delay": "1", "carry_reset": "1", "confirm": "core-1"})
+j = wait(r.headers["Location"]); out = j["results"]["core-1"]["output"]
+up = FILES["panel-restore.rsc"].decode(); assert up.startswith(":delay 15s\n/ip service\n:do { set telnet disabled=yes }"), up
+assert j["results"]["core-1"]["status"] == "warning" and "1 line failed" in out and "line 3 failed (/ip service set)" in out, out
+assert j["restore"]["carry"] is True and "each line set to carry on past errors" in j["command"]
+# without carrying on, a failing line stops the script before the end -> warning that says so
+FINISH = False
+r = post("/node-restore/core/core-1", {"oid": v3, "action": "reset", "confirm": "core-1"})
+j = wait(r.headers["Location"]); out = j["results"]["core-1"]["output"]
+assert j["results"]["core-1"]["status"] == "warning" and "stopped before the end" in out and "run-after-reset" in out, out
+FINISH = True
+# import that carries on: the failed line is listed
+r = post("/node-restore/core/core-1", {"oid": v3, "action": "import", "carry_import": "1", "confirm": "core-1"})
+j = wait(r.headers["Location"]); out = j["results"]["core-1"]["output"]
+assert j["results"]["core-1"]["status"] == "warning" and "1 line failed and was skipped" in out, out
+RAN_SRC = ""
 # upload only
 n = len(CMDS); r = post("/node-restore/core/core-1", {"oid": v2, "action": "upload", "confirm": "core-1"})
 wait(r.headers["Location"]); assert len(CMDS) == n

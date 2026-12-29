@@ -13,6 +13,10 @@
   typed or the page's one.
   Kept files can be deleted one at a time or all of a device's; a one-off job's files can be deleted right away
   (Delete now) instead of after a day.
+- Full restore: the panel waits for the router to come back after the reset (saving its new SSH key), then
+  reports from the router's log whether the restore finished and which lines failed. "Carry on past lines that
+  fail" (on by default for a full restore, optional for an import) logs a failing line and runs the rest, instead
+  of stopping there; a CHR, for one, recreates its DHCP client after a reset, so that line of a saved config fails.
 - Sending a config: when RouterOS stops an import, the job says at which line and why, and for "already exists"
   (importing onto a router that still has those settings) points to the full restore or importing from the next
   line. The Restore window says when an import fits.
