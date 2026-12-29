@@ -467,7 +467,14 @@ def _restore(job, host, port, username, password, text, cmds, timeout, tag=LOG_T
             except OSError:                     # the router dropped the session: expected when it resets
                 o = ""
             out.append(o.replace("\r", "") or "(no output)\n")
-        if any("reset-configuration" in c for c in cmds):
+        refused = re.search(r"not enough permissions|bad command name|expected end of command|failure:", out[-1] if out
+                            else "", re.I)
+        if any("reset-configuration" in c for c in cmds) and refused:
+            out.append("\n>>> RouterOS refused the reset, so nothing was changed on the router. A full restore needs "
+                       "an account whose group has ssh, read, write, ftp, reboot and policy "
+                       "(see the README's RouterOS permissions).\n")
+            status = "error"
+        elif any("reset-configuration" in c for c in cmds):
             status = _after_reset(host, port, username, password, timeout, out, tag)
         elif job["restore"].get("carry") and any(c.startswith("/import") for c in cmds):
             failed = [x for x in _read_log(client, tag, timeout) if "failed" in x]

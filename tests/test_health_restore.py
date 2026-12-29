@@ -31,7 +31,7 @@ output: {default: git, git: {single_repo: true, repo: /home/oxidized/.config/oxi
 import paramiko
 HOSTKEY = paramiko.RSAKey.generate(2048)
 FILES, CMDS, LOGINS = {}, [], []
-RAN_SRC, FINISH = "", True          # the saved config being restored (its lines with fail-me "fail"); script finishes
+RAN_SRC, FINISH, REFUSE = "", True, False          # the saved config being restored (its lines with fail-me "fail"); script finishes
 FLASH = False
 class Handle(paramiko.SFTPHandle):
     def __init__(self, path, new=True):
@@ -61,6 +61,8 @@ class SrvIf(paramiko.ServerInterface):
         def respond():
             time.sleep(0.05)
             out = "line 3: expected end of command (line 3 column 5)\n" if "from-line=3" in c else f"done: {c}\n"
+            if REFUSE and c.startswith("/system reset"):
+                out = "not enough permissions (9) (/system/reset-configuration; line 1)\n"
             m = re.match(r"/system backup save name=(\S+) (.*)$", c)
             if m:
                 where = "flash/" if FLASH else ""
@@ -421,6 +423,12 @@ r = post("/node-restore/core/core-1", {"oid": v3, "action": "reset", "confirm": 
 j = wait(r.headers["Location"]); out = j["results"]["core-1"]["output"]
 assert j["results"]["core-1"]["status"] == "warning" and "stopped before the end" in out and "run-after-reset" in out, out
 FINISH = True
+# a refused reset is reported at once, without waiting for the router
+REFUSE = True
+r = post("/node-restore/core/core-1", {"oid": v3, "action": "reset", "confirm": "core-1"})
+j = wait(r.headers["Location"]); out = j["results"]["core-1"]["output"]
+assert j["results"]["core-1"]["status"] == "error" and "refused the reset" in out and "waiting for" not in out, out
+REFUSE = False
 # import that carries on: the failed line is listed
 r = post("/node-restore/core/core-1", {"oid": v3, "action": "import", "carry_import": "1", "confirm": "core-1"})
 j = wait(r.headers["Location"]); out = j["results"]["core-1"]["output"]

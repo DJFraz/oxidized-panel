@@ -525,9 +525,29 @@ running; they must then type the number of devices to confirm. Create a separate
 this server:
 
 ```
-/user group add name=panel-push policy=ssh,read,write,test
+/user group add name=panel-push policy=ssh,read,write,ftp
 /user add name=panel-push group=panel-push address=<panel server IP>/32 password="<long random password>"
 ```
+
+For a one-off run with a different login, for example an admin account to change users, pick **Another account,
+just for this run** and type its username and password. The password isn't saved anywhere; the job and audit log
+show only the username.
+
+**RouterOS permissions.** What each feature needs from the account's group (`policy=`), checked on RouterOS 7.24:
+
+| Feature | Account | Needs |
+|---|---|---|
+| Backups | backup | `ssh,read` |
+| Commands that change config | command | `ssh,read,write` |
+| Sending a saved config back (Restore window: upload, dry run, import) | command | `ssh,read,write,ftp` (the file goes over SFTP) |
+| Full restore (reset and restore) | command | `ssh,read,write,ftp,reboot,policy` |
+| Binary backups (`.backup`) | command | `ssh,read,write,ftp,sensitive,policy,test` |
+| Adding, removing or changing users | command or one-time | `policy` as well |
+
+`policy` lets the account create and change any user, so it is effectively an admin: keep such an account limited
+to the panel server's address, or use a one-time account for those jobs instead. Without `ftp`, RouterOS closes
+the whole SSH session when the panel starts SFTP. A full reset gives the router a new SSH key; the panel expects
+that after a reset it started and saves the new key (anywhere else, a changed key stops it, see Security).
 
 Limits: jump hosts work for backups, not for Run commands. Commands run without a terminal, so anything that
 asks a question (a reboot or reset prompt, a pager) won't get an answer; try new commands on one device first.

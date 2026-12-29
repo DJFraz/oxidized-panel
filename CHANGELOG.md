@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- README: which RouterOS policies each feature needs (backups, commands, sending a config, full restore, binary
+  backups, user changes), checked on RouterOS 7.24. A full restore that RouterOS refuses (for example for
+  permissions) is reported at once instead of waiting for the router to come back.
 - Run commands: "Another account, just for this run" logs in with a username and password typed for that run
   (for example an admin account to change users). The password isn't saved anywhere; the job and audit log show
   the username. Admins only, confirmed like the command account.
