@@ -9,6 +9,9 @@
 - Scheduled binary backups (Binary backups page): the same schedule choices as presets, on the RouterOS devices
   with given tags, groups, models or names; the newest few files of each device are kept (encrypted, password
   required), listed on the page and the device's page, with a notification when one fails. Run now button.
+- Sending a config: when RouterOS stops an import, the job says at which line and why, and for "already exists"
+  (importing onto a router that still has those settings) points to the full restore or importing from the next
+  line. The Restore window says when an import fits.
 - Editing several devices at once no longer opens the tag suggestions by itself.
 - README: screenshots of Backup health, the Restore window, a scheduled preset and the phone layout.
 - Devices on a phone: a Sort by control (name, group, tags, model, status, last run, time taken), remembered like

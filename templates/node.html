@@ -195,8 +195,9 @@
           <pre class="cmd">/import file-name=restore.rsc verbose=yes dry-run</pre></li>
         <li>Then either import it onto the running router (turn on Safe Mode with Ctrl+X first):
           <pre class="cmd">/import file-name=restore.rsc verbose=yes</pre>
-          <p class="muted help">If it stops at a line, fix that, then carry on from it with
-            <code>from-line=</code> and the line's number.</p>
+          <p class="muted help">This adds to what's on the router, so onto a router that still has these settings it
+            stops at the first one that already exists. If it stops at a line, fix that, then carry on from the next
+            one with <code>from-line=</code> and its number.</p>
           or wipe the router and load the file as it starts (full restore; keeps the router's users):
           <pre class="cmd">/system reset-configuration no-defaults=yes skip-backup=yes keep-users=yes run-after-reset=restore.rsc</pre></li>
       </ol>
@@ -229,8 +230,10 @@
           <label class="check"><input type="checkbox" name="delay" value="1" checked> Wait 15 seconds before loading,
             so interfaces are up</label>
         </div>
-        <p class="muted help" id="rs-note-import" hidden>Runs on the live router. A line that fails stops the
-          import, and the lines before it stay applied. Try the dry run first.</p>
+        <p class="muted help" id="rs-note-import" hidden>Runs on the live router and adds the file's settings to
+          what's there. For putting back settings the router has lost. Onto a router that still has them it stops at
+          the first item that already exists ("already exists"); to make the router match the saved version, use the
+          full restore. A line that fails stops the import, and the lines before it stay applied.</p>
         <div class="field">
           <label>Type <b>{{ name }}</b> to confirm <input name="confirm" autocomplete="off" required></label>
         </div>

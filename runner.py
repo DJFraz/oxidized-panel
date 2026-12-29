@@ -347,16 +347,41 @@ def _restore(job, host, port, username, password, text, cmds, timeout):
         if (ERROR_RE.search(text_out) or re.search(r"^\s*(failure|error)\b", text_out, re.I | re.M)
                 or re.search(r"\(line \d+ column \d+\)", text_out)):     # RouterOS names the failing line
             status = "warning"
+            hint = import_hint(text_out, text)
+            if hint:
+                out.append("\n>>> " + hint + "\n")
     except Exception as e:  # noqa: BLE001 - report any failure on the job page
         out.append(f"{type(e).__name__}: {e}\n")
         status = "error"
     finally:
         client.close()
-    update(status=status, output="".join(out)[:MAX_OUTPUT], ended=_now())
+    update(status=status, output="".join(out)[-MAX_OUTPUT:],
+           ended=_now())
     with _lock:
         job["status"] = "done"
         job["finished"] = _now()
         save_job(job)
+
+
+def import_hint(output, script):
+    """A plain explanation after an import that RouterOS stopped. output: the verbose import's output; script: the
+    file sent. Returns "" when there's nothing to add."""
+    lines = re.findall(r"^#line (\d+)\s*$", output, re.M)
+    m = re.search(r"(?:Script Error: )?failure: (.+)$", output, re.M) or re.search(r"^(.*\(line \d+ column \d+\))", output, re.M)
+    if not m or "dry-run" in output.split(">>> ")[-1].split("\n")[0]:
+        return ""
+    at = int(lines[-1]) if lines else None
+    src = script.splitlines()
+    what = src[at - 1].strip() if at and 0 < at <= len(src) else ""
+    msg = "RouterOS stopped" + (f" at line {at}" if at else "") + (f" ({what})" if what else "") + f": {m.group(1).strip()}."
+    if "already exists" in m.group(1):
+        msg += (" That item is already on the router: importing an export onto a router that has its config adds"
+                " everything again, so it stops at the first item that's already there. The lines before it stayed"
+                " applied. To put the whole saved config back, use the full restore (reset and restore). To add the"
+                " rest anyway, import again from line " + (str(at + 1) if at else "the next line") + ".")
+    elif at:
+        msg += f" The lines before it stayed applied. Fix it on the router, then import again from line {at + 1}."
+    return msg
 
 
 def start_restore(user, target, text, action, from_line=None, delay=True, timeout=60, access=None, version=""):

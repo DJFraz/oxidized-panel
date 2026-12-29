@@ -458,6 +458,19 @@ r = c.post("/binary-backups", data={"csrf": csrf(get("/")), "names": ["olt-1"]})
 assert "None of the selected devices" in get("/")
 assert "binary backup downloaded" in open(S + "/data/audit.log").read()
 
+# ---------- 8a. a stopped import explains itself (output as RouterOS 7.24 gives it)
+script = "# comment\n/ip dhcp-client\nadd interface=ether1 name=client1\n/system clock\nset time-zone-name=UTC\n"
+out = (">>> uploaded panel-restore.rsc (99 bytes)\n>>> /import file-name=panel-restore.rsc verbose=yes\n#line 1\n# comment\n"
+       "#line 2\n/ip dhcp-client\n#line 3\nadd interface=ether1 name=client1\n"
+       "Script Error: failure: client with such name already exists\n")
+hint = runner.import_hint(out, script)
+assert hint.startswith("RouterOS stopped at line 3 (add interface=ether1 name=client1): client with such name already exists.")
+assert "full restore" in hint and "import again from line 4" in hint
+assert runner.import_hint(out.replace("verbose=yes\n", "verbose=yes dry-run\n", 1), script) == ""
+assert runner.import_hint(">>> /import file-name=x verbose=yes\nNo syntax errors\n", script) == ""
+other = out.replace("Script Error: failure: client with such name already exists", "expected end of command (line 3 column 5)")
+assert "import again from line 4" in runner.import_hint(other, script) and "already on the router" not in runner.import_hint(other, script)
+
 # ---------- 8b. scheduled binary backups, kept per device outside git
 import schedules
 h = get("/binary"); assert "Not scheduled." in h and "None yet." in h and 'href="/binary"' in h
