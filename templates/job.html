@@ -18,7 +18,7 @@
   <dl class="facts">
     <dt>Status</dt><dd><b>{{ j.status }}</b>{% if j.status == 'running' %} <span class="muted">(refreshing every 3 s)</span>{% endif %}</dd>
     <dt>Run by</dt><dd>{{ j.user }}</dd>
-    <dt>Account</dt><dd>{% if j.cred == 'push' %}<span class="badge bad">command account (write)</span>{% else %}backup account (read-only){% endif %}</dd>
+    <dt>Account</dt><dd>{% if j.cred == 'push' %}<span class="badge bad">command account (write)</span>{% elif j.cred == 'once' %}<span class="badge bad">one-time account: {{ j.login_user }}</span>{% else %}backup account (read-only){% endif %}</dd>
     <dt>Mode</dt><dd>{{ 'one script' if j.mode == 'script' else 'each line separately' }}, {{ j.threads }} at a time, {{ j.timeout }} s timeout{{ ', stop at first error' if j.stop_on_error }}</dd>
     <dt>Result</dt><dd>{% for s, c in counts|dictsort %}<span class="badge {{ 'good' if s == 'ok' else ('bad' if s in ('error','warning') else '') }}">{{ c }} {{ s }}</span> {% endfor %}</dd>
     {% if j.finished %}<dt>Finished</dt><dd>{{ j.finished }}</dd>{% endif %}

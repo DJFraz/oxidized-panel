@@ -93,7 +93,8 @@ def list_jobs(limit=200):
                 j = json.load(f)
         except (OSError, ValueError):
             continue
-        out.append({k: j.get(k) for k in ("id", "name", "user", "created", "finished", "status", "cred", "mode")}
+        out.append({k: j.get(k) for k in ("id", "name", "user", "created", "finished", "status", "cred", "mode",
+                                       "login_user")}
                    | {"counts": summarize(j), "targets": len(j["results"])})
     return out
 
@@ -188,11 +189,16 @@ def ssh_run(host, port, username, password, command, mode, timeout):
 
 
 def start_job(user, name, command, mode, cred, targets, threads=5, timeout=30, stop_on_error=True,
-              backup_after=False, on_done=None):
-    """Start a job in a background thread and return its id. on_done(job) is called when it ends."""
+              backup_after=False, on_done=None, login=None):
+    """Start a job in a background thread and return its id. on_done(job) is called when it ends.
+    cred "once" with login=(username, password): that account on every device, for this job only. The password
+    stays in memory: the job file records only the username."""
+    if cred == "once" and not (login and login[0]):
+        raise ValueError("A one-time account needs a username.")
     jid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
     job = {"id": jid, "name": name or "Ad-hoc command", "user": user, "created": _now(), "finished": None,
-           "status": "running", "command": command, "mode": mode, "cred": cred, "threads": threads,
+           "status": "running", "command": command, "mode": mode, "cred": cred,
+           "login_user": login[0] if cred == "once" else None, "threads": threads,
            "timeout": timeout, "stop_on_error": stop_on_error, "backup_after": backup_after, "backups": None,
            "results": {t["name"]: {"ip": t["ip"], "model": t.get("model"), "group": t.get("group"),
                                    "status": "pending", "output": "", "started": None, "ended": None}
@@ -200,7 +206,8 @@ def start_job(user, name, command, mode, cred, targets, threads=5, timeout=30, s
     save_job(job)
     ev = threading.Event()
     _cancel[jid] = ev
-    threading.Thread(target=_run, args=(job, targets, ev, on_done), daemon=True, name=f"job-{jid}").start()
+    threading.Thread(target=_run, args=(job, targets, ev, on_done, login if cred == "once" else None), daemon=True,
+                     name=f"job-{jid}").start()
     return jid
 
 
@@ -212,7 +219,7 @@ def stop_job(jid):
     return False
 
 
-def _run(job, targets, ev, on_done=None):
+def _run(job, targets, ev, on_done=None, login=None):
     cfg, _err = core.load_config()
     st = core.load_state()
 
@@ -226,7 +233,11 @@ def _run(job, targets, ev, on_done=None):
         if ev.is_set():
             update(name, status="skipped", output="Skipped: the job was stopped.")
             return
-        acc = core.resolve_access(cfg, st, name, t.get("model"), t.get("group"), job["cred"])
+        if login:                              # one-time account: the device's port and jump host, this login
+            acc = core.resolve_access(cfg, st, name, t.get("model"), t.get("group"), "push")
+            acc = {**acc, "username": login[0], "password": login[1]}
+        else:
+            acc = core.resolve_access(cfg, st, name, t.get("model"), t.get("group"), job["cred"])
         if not acc["username"]:
             update(name, status="error", output=f"No username for this device in the {job['cred']} credentials.")
         elif acc["vars"].get("ssh_proxy"):

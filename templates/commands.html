@@ -112,6 +112,17 @@ use.</p>
     {% if can('admin') %}
     <label class="check"><input type="radio" name="cred" value="push" onchange="credChanged()" {{ 'disabled' if not push_ready }} {{ 'checked' if want_cred == 'push' }}>
       Command account (can change config){% if not push_ready %} <span class="muted">(not set up yet: Credentials page)</span>{% endif %}</label>
+    <label class="check"><input type="radio" name="cred" value="once" onchange="credChanged()" {{ 'checked' if want_cred == 'once' }}>
+      Another account, just for this run</label>
+    <div id="oncebox" class="card inset" hidden>
+      <div class="form-grid">
+        <label>Username <input name="once_user" autocomplete="off" oninput="acctSummary()"></label>
+        <label>Password <input type="password" name="once_password" autocomplete="new-password"></label>
+      </div>
+      <p class="muted help">Used on every selected device for this run only, for example an admin account for
+        changing users. The panel doesn't save the password; the job and audit log show only the username. The
+        device's SSH port and jump host settings still apply.</p>
+    </div>
     <div id="confirmbox" class="warn-card card" style="display:none">
       <b>This can change device configs.</b> Type the number of selected devices to confirm:
       <input name="confirm" size="5" autocomplete="off">
@@ -188,15 +199,22 @@ document.getElementById('devlist').addEventListener('click', (e) => {
   if (document.getElementById('f-sel').checked) applyFilter(); else countSel();
 });
 function credChanged() {
-  const push = document.querySelector('input[name=cred][value=push]');
   const box = document.getElementById('confirmbox');
-  if (box) box.style.display = push && push.checked ? '' : 'none';
+  if (box) box.style.display = usingPush() ? '' : 'none';
+  const ob = document.getElementById('oncebox');
+  if (ob) ob.hidden = !usingOnce();
   acctSummary();
 }
-function usingPush() { const p = document.querySelector('input[name=cred][value=push]'); return !!(p && p.checked); }
+function usingOnce() { const p = document.querySelector('input[name=cred][value=once]'); return !!(p && p.checked); }
+// "push" here means any account that can change config: the command account or a one-time one
+function usingPush() { const p = document.querySelector('input[name=cred][value=push]'); return !!(p && p.checked) || usingOnce(); }
 // RouterOS, EdgeOS/Vyatta, Cisco-style and similar commands that change config
 const CHANGE_RE = /(^|[\s\/;{])(add|set|remove|unset|move|enable|disable|reset|import|configure|commit|delete|no)(\s|$)/im;
 function acctText() {
+  if (usingOnce()) {
+    const u = document.querySelector('input[name=once_user]').value.trim();
+    return u ? 'one-time account ' + u : 'one-time account (enter its username)';
+  }
   const push = usingPush(), key = push ? 'pu' : 'bu';
   const sel = Array.from(rows()).filter(r => box(r).checked);
   const users = new Set(sel.map(r => r.dataset[key]).filter(Boolean));
@@ -218,6 +236,9 @@ function acctSummary() {
 function beforeRun() {
   const n = selected();
   if (!n) { alert('Pick at least one device.'); return false; }
+  if (usingOnce() && !document.querySelector('input[name=once_user]').value.trim()) {
+    alert('Enter the username for the one-time account.'); return false;
+  }
   let msg = 'Run on ' + n + ' device(s) with the ' + acctText() + '?';
   if (!usingPush() && CHANGE_RE.test(document.querySelector('textarea[name=command]').value))
     msg += '\n\nThese commands look like config changes, which the read-only account can\'t make.';

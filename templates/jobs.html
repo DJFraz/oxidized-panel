@@ -11,7 +11,7 @@
   <tr>
     <td><a href="{{ url_for('job', jid=j.id) }}">{{ j.created }}</a></td>
     <td>{{ j.name }}</td><td>{{ j.user }}</td>
-    <td>{% if j.cred == 'push' %}<span class="badge bad">write</span>{% else %}read-only{% endif %}</td>
+    <td>{% if j.cred == 'push' %}<span class="badge bad">write</span>{% elif j.cred == 'once' %}<span class="badge bad">{{ j.login_user }}</span>{% else %}read-only{% endif %}</td>
     <td>{{ j.targets }}</td>
     <td>{% for s, c in j.counts|dictsort %}<span class="badge {{ 'good' if s == 'ok' else ('bad' if s in ('error','warning') else '') }}">{{ c }} {{ s }}</span> {% endfor %}</td>
     <td>{{ j.status }}</td>

@@ -30,7 +30,7 @@ output: {default: git, git: {single_repo: true, repo: /home/oxidized/.config/oxi
 # ---------- a fake RouterOS: SSH with SFTP; remembers uploaded files and commands
 import paramiko
 HOSTKEY = paramiko.RSAKey.generate(2048)
-FILES, CMDS = {}, []
+FILES, CMDS, LOGINS = {}, [], []
 RAN_SRC, FINISH = "", True          # the saved config being restored (its lines with fail-me "fail"); script finishes
 FLASH = False
 class Handle(paramiko.SFTPHandle):
@@ -51,7 +51,9 @@ class SftpIf(paramiko.SFTPServerInterface):
         a = paramiko.SFTPAttributes(); a.st_size = len(FILES[p]); return a
     lstat = stat
 class SrvIf(paramiko.ServerInterface):
-    def check_auth_password(self, u, p): return paramiko.AUTH_SUCCESSFUL if (u, p) == ("pushuser", "pushpw") else paramiko.AUTH_FAILED
+    def check_auth_password(self, u, p):
+        LOGINS.append(u)
+        return paramiko.AUTH_SUCCESSFUL if (u, p) in (("pushuser", "pushpw"), ("onceadmin", "Once-Secret-77")) else paramiko.AUTH_FAILED
     def get_allowed_auths(self, u): return "password"
     def check_channel_request(self, kind, cid): return paramiko.OPEN_SUCCEEDED
     def check_channel_exec_request(self, ch, command):
@@ -321,6 +323,7 @@ core.update_state(lambda st: st["presets"].pop("multi"))
 assert "bad" not in core.load_state()["presets"]
 # run_due: saved after today's 03:00, so it waits for tomorrow; then runs once
 started = []
+_real_start_job = runner.start_job
 runner.start_job = lambda *a, **k: started.append((a, k)) or "20261227-030000-abcdef"
 core.update_state(lambda st: st["presets"]["nightly"]["schedule"].__setitem__("created", int(noon)))
 assert schedules.run_due(raw(), print, now=noon) == []
@@ -432,6 +435,38 @@ assert "config sent to device" in audit and "pushpw" not in audit
 core.update_state(lambda st: st["push_creds"].__setitem__("default", {}))
 post("/node-restore/core/core-1", {"oid": v2, "action": "dryrun", "confirm": "core-1"})
 assert "Set up the command account" in get("/node/core/core-1")
+
+# ---------- 6b. one-time account for a command run: used for the job only, password never stored
+runner.start_job = _real_start_job
+core.update_state(lambda st: st["overrides"].__setitem__("core-2", {"ssh_port": str(SSHP)}))
+core.update_state(lambda st: st["push_creds"].__setitem__("default", {}))           # no command account at all
+h = get("/commands"); assert 'value="once"' in h and 'name="once_user"' in h
+base = {"action": "run", "names": ["core-1", "core-2"], "command": "/user add name=x group=read", "mode": "script",
+        "cred": "once", "once_user": "onceadmin", "once_password": "Once-Secret-77", "threads": "2", "timeout": "10"}
+r = post("/commands", dict(base, confirm="1")); assert "type the number of devices (2)" in flashes()
+r = post("/commands", dict(base, once_user="")); assert "Enter the username" in flashes()
+n = len(LOGINS)
+r = post("/commands", dict(base, confirm="2")); j = wait(r.headers["Location"])
+assert all(x["status"] == "ok" for x in j["results"].values()), j["results"]
+assert LOGINS[n:] == ["onceadmin", "onceadmin"], LOGINS[n:]
+assert j["cred"] == "once" and j["login_user"] == "onceadmin"
+jf = open(S + f"/data/jobs/{j['id']}.json").read(); assert "Once-Secret-77" not in jf
+assert "Once-Secret-77" not in open(S + "/data/audit.log").read()
+assert "one-time account onceadmin" in open(S + "/data/audit.log").read()
+assert "Once-Secret-77" not in json.dumps(core.load_state())
+h = get(f"/jobs/{j['id']}"); assert "one-time account: onceadmin" in h and "Once-Secret-77" not in h
+assert "onceadmin" in get("/jobs")
+# a wrong password fails per device, nothing else used instead
+r = post("/commands", dict(base, confirm="2", once_password="wrong")); j = wait(r.headers["Location"])
+assert all(x["status"] == "error" for x in j["results"].values())
+# viewers can't use it; saving a preset never keeps it
+assert c2.post("/commands", data=dict(base, confirm="2", csrf=csrf(c2.get("/health").get_data(as_text=True)))).status_code == 403
+post("/commands", {"action": "save_preset", "preset_name": "oncetest", "command": "x", "cred": "once",
+                   "once_user": "onceadmin", "once_password": "Once-Secret-77"})
+p = core.load_state()["presets"]["oncetest"]; assert p["cred"] == "backup" and "Once-Secret-77" not in json.dumps(p)
+assert "isn&#39;t saved with a preset" in flashes()
+core.update_state(lambda st: st["presets"].pop("oncetest"))
+core.update_state(lambda st: st["push_creds"].__setitem__("default", {"username": "pushuser", "password": "pushpw"}))
 
 # ---------- 7. EdgeOS wide-terminal patch
 MP = S + "/ox/model/edgeos.rb"

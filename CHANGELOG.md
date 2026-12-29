@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Run commands: "Another account, just for this run" logs in with a username and password typed for that run
+  (for example an admin account to change users). The password isn't saved anywhere; the job and audit log show
+  the username. Admins only, confirmed like the command account.
 - RouterOS binary backups (`.backup`): a Binary backup button on a RouterOS device's page downloads one, made on
   the spot with the command account and deleted from the router afterwards; selecting devices on the Devices
   page makes them as a job, downloaded as one zip. Optional password to encrypt them. Admins only. The files never

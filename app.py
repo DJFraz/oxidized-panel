@@ -1434,7 +1434,9 @@ def commands():
                     preset["schedule"] = sched
                 core.update_state(lambda s: s["presets"].__setitem__(pname, preset))
                 log("preset saved", pname + (f" (scheduled {schedules.describe(sched)})" if sched else ""))
-                flash(f"Preset '{pname}' saved." + (f" It runs {schedules.describe(sched)}." if sched else ""), "ok")
+                flash(f"Preset '{pname}' saved." + (f" It runs {schedules.describe(sched)}." if sched else "")
+                      + (" A one-time account isn't saved with a preset: it uses the backup account; pick the "
+                         "account each time you run it." if request.form.get("cred") == "once" else ""), "ok")
             return redirect(url_for("commands", preset=pname))
 
         names = request.form.getlist("names")
@@ -1450,21 +1452,28 @@ def commands():
         except ValueError as e:
             flash(str(e), "error")
             return redirect(url_for("commands"))
-        if cred not in ("backup", "push") or mode not in ("script", "lines"):
+        if cred not in ("backup", "push", "once") or mode not in ("script", "lines"):
             abort(400)
-        if cred == "push" and not can("admin"):
-            abort(403, "Only admins can run commands with the write-capable account.")
+        if cred in ("push", "once") and not can("admin"):
+            abort(403, "Only admins can run commands with the write-capable account or another account.")
+        login = None
+        if cred == "once":
+            login = (request.form.get("once_user", "").strip(), request.form.get("once_password", ""))
+            if not login[0] or len(login[0]) > 100 or any(c.isspace() for c in login[0]):
+                flash("Enter the username to log in with (no spaces).", "error")
+                return redirect(url_for("commands"))
         if not targets or not command:
             flash("Pick at least one device and enter a command.", "error")
             return redirect(url_for("commands"))
-        if cred == "push" and request.form.get("confirm", "").strip() != str(len(targets)):
+        if cred in ("push", "once") and request.form.get("confirm", "").strip() != str(len(targets)):
             flash(f"To run with the write account, type the number of devices ({len(targets)}) to confirm.", "error")
             return redirect(url_for("commands"))
         jid = runner.start_job(session["user"], request.form.get("job_name", "").strip()[:100], command, mode, cred,
                                targets, threads=threads, timeout=timeout,
                                stop_on_error=bool(request.form.get("stop_on_error")),
-                               backup_after=bool(request.form.get("backup_after")))
-        log("command run", f"job {jid}: {len(targets)} device(s), {cred} account: {command[:200]}")
+                               backup_after=bool(request.form.get("backup_after")), login=login)
+        acct = f"one-time account {login[0]}" if login else f"{cred} account"
+        log("command run", f"job {jid}: {len(targets)} device(s), {acct}: {command[:200]}")
         return redirect(url_for("job", jid=jid))
 
     preselect = set(request.args.getlist("names"))
