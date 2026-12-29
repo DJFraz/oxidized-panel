@@ -30,7 +30,7 @@ output: {default: git, git: {single_repo: true, repo: /home/oxidized/.config/oxi
 # ---------- a fake RouterOS: SSH with SFTP; remembers uploaded files and commands
 import paramiko
 HOSTKEY = paramiko.RSAKey.generate(2048)
-FILES, CMDS, LOGINS = {}, [], []
+FILES, CMDS, LOGINS, REMOVED = {}, [], [], {}   # REMOVED: files the panel deleted from the "router" afterwards
 RAN_SRC, FINISH, REFUSE = "", True, False          # the saved config being restored (its lines with fail-me "fail"); script finishes
 FLASH = False
 class Handle(paramiko.SFTPHandle):
@@ -83,7 +83,7 @@ class SrvIf(paramiko.ServerInterface):
                 out = "\n".join(logged) + "\n"
             m = re.match(r'/file remove \[find where name~"(\S+)"\]', c)
             if m:
-                for k in [k for k in FILES if m.group(1) in k]: del FILES[k]
+                for k in [k for k in FILES if m.group(1) in k]: REMOVED[k] = FILES.pop(k)
                 out = ""
             ch.sendall(out.encode()); ch.send_exit_status(0); ch.close()
         threading.Thread(target=respond, daemon=True).start(); return True
@@ -382,26 +382,27 @@ def wait(loc):
 r = post("/node-restore/core/core-1", {"oid": v1, "action": "dryrun", "confirm": "core-1"})
 j = wait(r.headers["Location"]); res = j["results"]["core-1"]
 assert res["status"] == "ok", res
-assert FILES["panel-restore.rsc"].decode() == RSC1, "uploads that exact version"
-assert CMDS[-1] == "/import file-name=panel-restore.rsc verbose=yes dry-run"
+assert REMOVED["panel-restore.rsc"].decode() == RSC1, "uploads that exact version"
+assert "panel-restore.rsc" not in FILES and "removed panel-restore.rsc" in res["output"], "deleted after the dry run"
+assert CMDS[-2] == "/import file-name=panel-restore.rsc verbose=yes dry-run" and CMDS[-1].startswith("/file remove")
 assert "uploaded panel-restore.rsc" in res["output"] and j["cred"] == "push" and v1[:8] in j["command"]
 h = get(r.headers["Location"]); assert "core-1" in h
 # import from a line: the device reports an error -> warning
 r = post("/node-restore/core/core-1", {"oid": v2, "action": "import", "from_line": "3", "confirm": "core-1"})
 j = wait(r.headers["Location"]); assert j["results"]["core-1"]["status"] == "warning", j["results"]
-assert CMDS[-1] == "/import file-name=panel-restore.rsc verbose=yes from-line=3"
-assert FILES["panel-restore.rsc"].decode() == RSC2
+assert CMDS[-2] == "/import file-name=panel-restore.rsc verbose=yes from-line=3" and CMDS[-1].startswith("/file remove")
+assert REMOVED["panel-restore.rsc"].decode() == RSC2
 # full restore: delay line first, keep-users
 runner.RESET_FIRST_WAIT, runner.RESET_POLL = 0, 0.2
 r = post("/node-restore/core/core-1", {"oid": v2, "action": "reset", "delay": "1", "confirm": "core-1"})
 j = wait(r.headers["Location"])
-assert FILES["panel-restore.rsc"].decode().startswith(":delay 15s\n/ip service")
+assert REMOVED["panel-restore.rsc"].decode().startswith(":delay 15s\n/ip service")
 assert [x for x in CMDS if x.startswith("/system reset")][-1].startswith("/system reset-configuration no-defaults=yes skip-backup=yes keep-users=yes run-after-reset=panel-restore.rsc")
-assert CMDS[-1].startswith("/log print")
+assert CMDS[-2].startswith("/log print") and CMDS[-1].startswith("/file remove"), CMDS[-3:]
 j = runner.load_job(r.headers["Location"].rsplit("/", 1)[1])
 out = j["results"]["core-1"]["output"]
 assert j["results"]["core-1"]["status"] == "ok" and "ran to the end with no errors" in out and "is back" in out, out
-assert j["restore"]["carry"] is False and FILES["panel-restore.rsc"].decode().rstrip().endswith(': finished"')
+assert j["restore"]["carry"] is False and REMOVED["panel-restore.rsc"].decode().rstrip().endswith(': finished"')
 # wrapping: menu lines kept, commands wrapped, split lines joined, tag and line numbers
 w = runner.wrap_script("# c\n/ip address\nadd address=192.0.2.1/24 \\\n    interface=ether1\nset [ find ] disabled=no\n/system identity\nset name=x\n", "T")
 assert w.rstrip("\n").split("\n") == ["# c", "/ip address",
@@ -414,7 +415,7 @@ RAN_SRC = RSC2.replace("set ftp disabled=yes", "set ftp disabled=yes fail-me")
 v3 = save("core/core-1", RAN_SRC, "2026-12-21T10:00:00+00:00"); _g("push", "-q", S + "/ox/configs.git", "master")
 r = post("/node-restore/core/core-1", {"oid": v3, "action": "reset", "delay": "1", "carry_reset": "1", "confirm": "core-1"})
 j = wait(r.headers["Location"]); out = j["results"]["core-1"]["output"]
-up = FILES["panel-restore.rsc"].decode(); assert up.startswith(":delay 15s\n/ip service\n:do { set telnet disabled=yes }"), up
+up = REMOVED["panel-restore.rsc"].decode(); assert up.startswith(":delay 15s\n/ip service\n:do { set telnet disabled=yes }"), up
 assert j["results"]["core-1"]["status"] == "warning" and "1 line failed" in out and "line 3 failed (/ip service set)" in out, out
 assert j["restore"]["carry"] is True and "each line set to carry on past errors" in j["command"]
 # without carrying on, a failing line stops the script before the end -> warning that says so

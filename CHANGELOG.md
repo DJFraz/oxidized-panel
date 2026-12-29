@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Restore: the uploaded `panel-restore.rsc` (a whole config) is deleted from the router after a dry run or an
+  import, and after a full restore once the router has run it. "Upload only" still leaves it there.
 - Devices: the list is split into pages (25, 50, 100, 250 or all a page, remembered in the browser), after
   the filter and sort. Ticking the header box selects the page, with a link to select every matching device;
   selections on other pages are kept and counted.

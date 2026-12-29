@@ -373,6 +373,15 @@ def _read_log(client, tag, timeout, also=""):
     return [x.strip() for x in o.read().decode("utf-8", "replace").replace("\r", "").split("\n") if x.strip()]
 
 
+def _remove_restore_file(client, timeout, out):
+    """Delete the uploaded file once the router no longer needs it: it holds a whole config."""
+    try:
+        client.exec_command(f'/file remove [find where name~"{RESTORE_FILE}"]', timeout=timeout)[1].read()
+        out.append(f">>> removed {RESTORE_FILE} from the router\n")
+    except Exception:  # noqa: BLE001 - not worth failing the job for
+        out.append(f">>> couldn't remove {RESTORE_FILE} from the router; delete it under Files\n")
+
+
 def _after_reset(host, port, username, password, timeout, out, tag=LOG_TAG):
     """After a full restore: wait for the router to answer again (accepting its new SSH key: a reset makes one),
     then read what the restore script logged. Returns "ok" or "warning"."""
@@ -402,6 +411,8 @@ def _after_reset(host, port, username, password, timeout, out, tag=LOG_TAG):
             if done or time.time() - t1 > RESET_SCRIPT_LIMIT:
                 break
             time.sleep(RESET_POLL)
+        if done:
+            _remove_restore_file(client, timeout, out)
     finally:
         client.close()
     failed = [x for x in lines if "failed" in x or "error" in x.lower()]
@@ -482,6 +493,8 @@ def _restore(job, host, port, username, password, text, cmds, timeout, tag=LOG_T
                 out.append(f"\n>>> {len(failed)} line{'s' if len(failed) != 1 else ''} failed and {'were' if len(failed) != 1 else 'was'}"
                            " skipped (from the router's log):\n" + "\n".join(failed) + "\n")
                 status = "warning"
+        if cmds and (refused or not any("reset-configuration" in c for c in cmds)):
+            _remove_restore_file(client, timeout, out)       # dry run, import, or a reset that never started
         text_out = "".join(out)
         if status == "ok" and (ERROR_RE.search(text_out) or re.search(r"^\s*(failure|error)\b", text_out, re.I | re.M)
                 or re.search(r"\(line \d+ column \d+\)", text_out)):     # RouterOS names the failing line
