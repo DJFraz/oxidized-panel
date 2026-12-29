@@ -921,10 +921,23 @@ def node_restore(full):
 
 
 def _enc_password():
+    """(password or None, keep count or None) from the Binary backup window. A kept copy is always encrypted: with
+    the password typed, or else the Binary backups page's one."""
     pw = request.form.get("enc_password", "")
     if pw != request.form.get("enc_password2", pw):
         raise ValueError("The two backup passwords don't match.")
-    return pw or None
+    if pw and (not runner.BACKUP_PW_RE.match(pw) or any(c in pw for c in "\"\\$")):
+        raise ValueError("The backup password can have letters, digits and symbols except \" \\ and $, no spaces, "
+                         "up to 64.")
+    keep = None
+    if request.form.get("keep_copy"):
+        b = core.load_state()["binary"]
+        pw = pw or b.get("password") or ""
+        if not pw:
+            raise ValueError("A copy kept on the panel is always encrypted: type a password, or set one on the "
+                             "Binary backups page.")
+        keep = int(b.get("keep") or 7)
+    return pw or None, keep
 
 
 @app.post("/node-binary/<path:full>")
@@ -947,14 +960,18 @@ def node_binary(full):
         flash("This device uses a jump host, which the panel can't use for this.", "error")
         return back
     try:
-        enc = _enc_password()
+        enc, keep = _enc_password()
         data = runner.binary_backup(n.get("ip") or n["name"], acc["vars"].get("ssh_port", 22), acc["username"],
                                     acc["password"], enc)
     except Exception as e:  # noqa: BLE001 - shown on the page
         flash(f"Binary backup failed: {e}", "error")
         return back
     fname = f"{runner.safe_file_name(n['name'])}-{datetime.datetime.now().strftime('%Y%m%d-%H%M')}.backup"
-    log("binary backup downloaded", f"{n['name']} ({len(data)} bytes, {'encrypted' if enc else 'not encrypted'})")
+    if keep:
+        kept, _gone = runner.store_kept(n["name"], data, keep)
+        fname = kept
+    log("binary backup downloaded", f"{n['name']} ({len(data)} bytes, {'encrypted' if enc else 'not encrypted'})"
+        + (f"; copy kept as {fname}" if keep else ""))
     return Response(data, mimetype="application/octet-stream", headers={"Content-Disposition": download_header(fname)})
 
 
@@ -970,11 +987,7 @@ def binary_backups():
         flash("None of the selected devices is a MikroTik RouterOS device.", "error")
         return redirect(url_for("dashboard"))
     try:
-        enc = _enc_password()
-        if enc is not None and not runner.BACKUP_PW_RE.match(enc):
-            raise ValueError("The backup password can have letters, digits and symbols, no spaces, up to 64.")
-        if enc and any(c in enc for c in "\"\\$"):
-            raise ValueError("The backup password can't contain \" \\ or $.")
+        enc, keep = _enc_password()
     except ValueError as e:
         flash(str(e), "error")
         return redirect(url_for("dashboard"))
@@ -983,7 +996,7 @@ def binary_backups():
     acc = {n["name"]: core.resolve_access(cfg, st, n["name"], n.get("model"), n.get("group"), "push") for n in ros}
     targets = [{"name": n["name"], "ip": n.get("ip") or n["name"], "model": n.get("model"), "group": n.get("group")}
                for n in ros]
-    jid = runner.start_binary_job(session["user"], targets, acc, enc)
+    jid = runner.start_binary_job(session["user"], targets, acc, enc, keep=keep)
     skipped = len(picked) - len(ros)
     log("binary backups started", f"job {jid}: {len(ros)} device(s), {'encrypted' if enc else 'not encrypted'}")
     if skipped:

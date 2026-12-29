@@ -505,6 +505,22 @@ def kept_summary():
     return out
 
 
+def store_kept(name, data, keep, stamp=None):
+    """Save a .backup as one of the device's kept files and prune to the newest `keep`.
+    Returns (file name, how many older were deleted)."""
+    stamp = stamp or datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    os.makedirs(BIN_DIR, mode=0o700, exist_ok=True)
+    os.makedirs(KEPT_DIR, mode=0o700, exist_ok=True)
+    d = kept_dir(name)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    fname = f"{safe_file_name(name)}-{stamp}.backup"
+    path = os.path.join(d, fname)
+    with open(path, "wb") as f:
+        f.write(data)
+    os.chmod(path, 0o600)
+    return fname, prune_kept(name, keep)
+
+
 def prune_kept(name, keep):
     """Delete all but the newest `keep` kept files of a device. Returns how many were deleted."""
     gone = 0
@@ -558,20 +574,20 @@ def start_binary_job(user, targets, accesses, enc_password=None, threads=3, time
         try:
             data = binary_backup(t["ip"], acc["vars"].get("ssh_port", 22), acc["username"], acc["password"],
                                  enc_password, timeout)
-            fname = f"{safe_file_name(name)}-{stamp}.backup"
-            d = kept_dir(name) if keep else bin_dir(jid)
+            gone = 0
             if keep:
-                os.makedirs(KEPT_DIR, mode=0o700, exist_ok=True)
-            os.makedirs(d, mode=0o700, exist_ok=True)
-            path = os.path.join(d, fname)
-            with open(path, "wb") as f:
-                f.write(data)
-            os.chmod(path, 0o600)
+                fname, gone = store_kept(name, data, keep, stamp)
+                path = os.path.join(kept_dir(name), fname)
+            else:
+                fname = f"{safe_file_name(name)}-{stamp}.backup"
+                path = os.path.join(bin_dir(jid), fname)
+                with open(path, "wb") as f:
+                    f.write(data)
+                os.chmod(path, 0o600)
             with _lock:
                 job["binary"]["files"][name] = os.path.relpath(path, BIN_DIR)
             msg = f"Saved {fname} ({len(data):,} bytes)."
             if keep:
-                gone = prune_kept(name, keep)
                 msg += f" Keeping the newest {keep}" + (f"; {gone} older deleted." if gone else ".")
             update(status="ok", output=msg, ended=_now())
         except Exception as e:  # noqa: BLE001 - report per device

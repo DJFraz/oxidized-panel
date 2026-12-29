@@ -427,6 +427,8 @@ assert re.search(r'filename="core-1-\d{8}-\d{4}\.backup"', r.headers["Content-Di
 assert not os.path.exists(S + "/data/binary-backups") or not os.listdir(S + "/data/binary-backups")
 r = c.post("/node-binary/core/core-1", data={"csrf": csrf(h), "enc_password": "abc", "enc_password2": "abd"})
 assert r.status_code == 302 and "passwords don&#39;t match" in get("/node/core/core-1")
+r = c.post("/node-binary/core/core-1", data={"csrf": csrf(h), "keep_copy": "1"})
+assert r.status_code == 302 and "always encrypted: type a password" in get("/node/core/core-1")
 r = c.post("/node-binary/olt/olt-1", data={"csrf": csrf(h)}); assert r.status_code == 302
 assert "only for MikroTik RouterOS" in get("/node/olt/olt-1")
 # several devices: a job, files kept for a day, zip download; non-RouterOS left out
@@ -535,6 +537,26 @@ core.update_state(lambda st: st["overrides"].__setitem__("core-2", {"ssh_port": 
 # turning it off keeps the files
 c.post("/binary", data={"csrf": csrf(get("/binary")), "sched_every": "off", "keep": "3"})
 assert core.load_state()["binary"]["schedule"] is None and len(runner.kept_backups("core-1")) == 3
+# Keep a copy: one device (download + kept, with the page's password), several devices (kept job)
+assert "Keep a copy on the panel" in get("/node/core/core-1")
+before = {x["file"] for x in runner.kept_backups("core-1")}
+time.sleep(1.05)
+r = c.post("/node-binary/core/core-1", data={"csrf": csrf(get("/node/core/core-1")), "keep_copy": "1"})
+assert r.status_code == 200 and r.data == b'BINARY-BACKUP password="Bin-Pass-1"', r.data[:100]
+now_kept = runner.kept_backups("core-1"); assert len(now_kept) == 3 and now_kept[0]["file"] not in before
+assert now_kept[0]["file"] in r.headers["Content-Disposition"]
+time.sleep(1.05)
+r = c.post("/node-binary/core/core-1", data={"csrf": csrf(get("/node/core/core-1")), "keep_copy": "1",
+                                             "enc_password": "Other-9", "enc_password2": "Other-9"})
+assert r.data == b'BINARY-BACKUP password="Other-9"' and len(runner.kept_backups("core-1")) == 3
+r = c.post("/binary-backups", data={"csrf": csrf(get("/")), "names": ["core-1", "core-2"], "keep_copy": "1"})
+jid = r.headers["Location"].rsplit("/", 1)[1]
+for _ in range(100):
+    j = runner.load_job(jid)
+    if j["status"] == "done": break
+    time.sleep(0.1)
+assert j["binary"]["kept"] and all(v.startswith("devices/") for v in j["binary"]["files"].values()), j["binary"]
+assert "Kept on the" in get(f"/jobs/{jid}")
 assert "binary backup schedule saved" in open(S + "/data/audit.log").read()
 assert "Bin-Pass-1" not in open(S + "/data/audit.log").read()
 
