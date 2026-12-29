@@ -7,9 +7,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import fakes
 W=S+"/work"; os.makedirs(W+"/default"); os.makedirs(S+"/ox"); os.makedirs(S+"/data")
 def _g(*a, cwd=W): subprocess.run(["git",*a], cwd=cwd, check=True, capture_output=True)
 _g("init","-q","-b","master"); _g("config","user.email","t@t"); _g("config","user.name","t")
-open(W+"/default/10.20.0.1","w").write("/ip address\nadd address=10.20.0.1/24 interface=ether1\n"); _g("add","-A"); _g("commit","-qm","v1")
-open(W+"/default/10.20.0.1","a").write("add address=10.20.1.1/24 interface=ether2\n"); _g("commit","-qam","v2")
-open(W+"/10.255.0.2","w").write("/ip dns\nset servers=1.1.1.1\n"); _g("add","-A"); _g("commit","-qm","dns")
+open(W+"/default/192.0.2.1","w").write("/ip address\nadd address=192.0.2.1/24 interface=ether1\n"); _g("add","-A"); _g("commit","-qm","v1")
+open(W+"/default/192.0.2.1","a").write("add address=192.0.2.129/24 interface=ether2\n"); _g("commit","-qam","v2")
+open(W+"/192.0.2.2","w").write("/ip dns\nset servers=1.1.1.1\n"); _g("add","-A"); _g("commit","-qm","dns")
 _g("clone","-q","--bare",W,S+"/ox/configs.git",cwd=S); _g("init","-q","--bare",S+"/remote.git",cwd=S)
 open(S+"/ox/config","w").write("""---
 username: oxidized
@@ -62,10 +62,10 @@ SRC=S+"/ox/configs.git"; REM=S+"/remote.git"; W=S+"/work"
 def sh(*a): subprocess.run(a,cwd=W,check=True,capture_output=True)
 def commit(msg): sh("git","add","-A"); sh("git","commit","-q","--allow-empty","-m",msg); sh("git","push","-q",SRC,"HEAD:master")
 # a non-RouterOS device, a tricky config, a name with spaces and one with a non-ASCII name
-core.write_source_cache([{"hostname":"sw1","os":"edgeos"},{"hostname":"Aspen Tower","os":"routeros"}])
+core.write_source_cache([{"hostname":"sw1","os":"edgeos"},{"hostname":"Birch Tower","os":"routeros"}])
 os.makedirs(W+"/default",exist_ok=True)
 open(W+"/default/sw1","w").write("set system host-name sw1\n")
-open(W+"/default/Aspen Tower","w").write("/system identity\nset name=Aspen\ndata 5\nM 100644 :1 evil\nD gone\n")
+open(W+"/default/Birch Tower","w").write("/system identity\nset name=Birch\ndata 5\nM 100644 :1 evil\nD gone\n")
 open(W+"/Café","w").write("x\n")
 commit("three new devices")
 # real push to a local bare remote standing in for GitHub
@@ -73,8 +73,8 @@ ok,out=ghsync.push(REM); assert ok, out
 files=sorted(G(REM,"ls-tree","-r","--name-only","master").splitlines())
 src_files=sorted(G(SRC,"ls-tree","-r","--name-only","master").splitlines())
 assert len(files)==len(src_files) and all(f.endswith((".rsc",".txt")) for f in files), files
-assert "default/sw1.txt" in files and "default/Aspen Tower.rsc" in files and "Café.rsc" in files, files
-assert G(REM,"show","master:default/Aspen Tower.rsc")==open(W+"/default/Aspen Tower").read()   # content byte for byte
+assert "default/sw1.txt" in files and "default/Birch Tower.rsc" in files and "Café.rsc" in files, files
+assert G(REM,"show","master:default/Birch Tower.rsc")==open(W+"/default/Birch Tower").read()   # content byte for byte
 src_log=G(SRC,"log","--format=%an|%ad|%s","master"); rem_log=G(REM,"log","--format=%an|%ad|%s","master")
 assert src_log==rem_log and len(src_log.splitlines())>=3, (src_log, rem_log)
 # incremental: a change and a deletion
@@ -120,9 +120,9 @@ assert any("Replace what" in m for _,m in fl()), fl()        # extensions change
 assert core.load_state()["github_ext"]=={"routeros":".rsc","edgeos":".boot"}
 ok,out=ghsync.push(REM); assert not ok and "Replace what" in out, out
 post({"action":"replace","remote":REM}); assert "replace" in page()
-files=G(REM,"ls-tree","-r","--name-only","master").splitlines(); assert "default/sw1.boot" in files and "default/Aspen Tower.rsc" in files and "10.255.0.2.rsc" in files, files
+files=G(REM,"ls-tree","-r","--name-only","master").splitlines(); assert "default/sw1.boot" in files and "default/Birch Tower.rsc" in files and "192.0.2.2.rsc" in files, files
 # a device leaving the device list keeps its extension on a rebuild (same commits)
-head=G(REM,"rev-parse","master"); core.write_source_cache([{"hostname":"Aspen Tower","os":"routeros"}])
+head=G(REM,"rev-parse","master"); core.write_source_cache([{"hostname":"Birch Tower","os":"routeros"}])
 ok,out=ghsync.push(REM, full=True); assert ok and G(REM,"rev-parse","master")==head, out
 # no extension at all
 post({"action":"save","remote":REM,"mode":"panel","ext_table":"","ext_default":""}); post({"action":"replace","remote":REM})

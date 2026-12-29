@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import fakes
 W = S + "/work"; os.makedirs(W); os.makedirs(S + "/ox"); os.makedirs(S + "/data")
 def _g(*a, cwd=W): subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True)
 _g("init", "-q", "-b", "master"); _g("config", "user.email", "t@t"); _g("config", "user.name", "t")
-open(W + "/10.20.0.1", "w").write("/system identity\nset name=a\n"); _g("add", "-A"); _g("commit", "-qm", "v1")
+open(W + "/192.0.2.1", "w").write("/system identity\nset name=a\n"); _g("add", "-A"); _g("commit", "-qm", "v1")
 _g("clone", "-q", "--bare", W, S + "/ox/configs.git", cwd=S)
 open(S + "/ox/config", "w").write("""---
 username: oxidized
@@ -28,7 +28,7 @@ assert not core.load_state()["librenms_url"]
 # 1. Oxidized keeps its own source (here a CSV file): every page works, nothing asks LibreNMS
 for url in ["/", "/changes", "/search?q=identity", "/compare", "/commands", "/jobs", "/source", "/credentials",
             "/notifications", "/github", "/settings", "/raw", "/service", "/users", "/audit", "/help/restore",
-            "/node/10.20.0.1", "/nodes-status.json"]:
+            "/node/192.0.2.1", "/nodes-status.json"]:
     r = c.get(url, follow_redirects=True); assert r.status_code == 200, (url, r.status_code)
 h = c.get("/inventory").get_data(as_text=True)
 assert "LibreNMS URL and token are not set" in h, "inventory explains it needs LibreNMS"

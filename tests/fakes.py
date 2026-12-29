@@ -6,8 +6,8 @@ class Ox(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def do_GET(self):
         if self.path=="/nodes.json":
-            body=json.dumps([{"name":"10.20.0.1","full_name":"default/10.20.0.1","ip":"10.20.0.1","group":"default","model":"RouterOS","last":{"status":"success","end":"2026-12-23 10:00:00 UTC","time":2.3}},
-                             {"name":"10.255.0.2","full_name":"10.255.0.2","ip":"10.255.0.2","group":None,"model":"RouterOS","last":{"status":"no_connection","end":"2026-12-23 10:01:00 UTC","time":0.24}}])
+            body=json.dumps([{"name":"192.0.2.1","full_name":"default/192.0.2.1","ip":"192.0.2.1","group":"default","model":"RouterOS","last":{"status":"success","end":"2026-12-23 10:00:00 UTC","time":2.3}},
+                             {"name":"192.0.2.2","full_name":"192.0.2.2","ip":"192.0.2.2","group":None,"model":"RouterOS","last":{"status":"no_connection","end":"2026-12-23 10:01:00 UTC","time":0.24}}])
         elif self.path.startswith("/node/next/") or self.path=="/reload":
             NEXT.append(self.path); body='"ok"'
         elif self.path=="/_next": body=json.dumps(NEXT)
@@ -23,8 +23,8 @@ class Lnms(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get("X-Auth-Token")!="lnmstok": self.send_response(401); self.end_headers(); return
         p=self.path
-        if p=="/api/v0/oxidized": body=[{"hostname":"10.20.0.1","os":"RouterOS","ip":"10.20.0.1","group":"default"},{"hostname":"10.255.0.2","os":"RouterOS","ip":"10.255.0.2"},{"hostname":"10.206.15.42","os":"Airfiber","ip":"10.206.15.42"},{"hostname":"10.30.0.5","os":"RouterOS","ip":"10.30.0.5"}]
-        elif p=="/api/v0/devices": body={"devices":[{"device_id":1,"hostname":"10.20.0.1","sysName":"Aspen","hardware":"RB5009"},{"device_id":2,"hostname":"10.255.0.2","sysName":"Midhill-core","hardware":"CCR2116"},{"device_id":3,"hostname":"10.206.15.42","sysName":"af-1","hardware":"AF5XHD"},{"device_id":4,"hostname":"10.30.0.5","sysName":"Midhill-sw","hardware":"CRS317-1G-16S+"}]}
+        if p=="/api/v0/oxidized": body=[{"hostname":"192.0.2.1","os":"RouterOS","ip":"192.0.2.1","group":"default"},{"hostname":"192.0.2.2","os":"RouterOS","ip":"192.0.2.2"},{"hostname":"192.0.2.42","os":"Airfiber","ip":"192.0.2.42"},{"hostname":"192.0.2.5","os":"RouterOS","ip":"192.0.2.5"}]
+        elif p=="/api/v0/devices": body={"devices":[{"device_id":1,"hostname":"192.0.2.1","sysName":"Birch","hardware":"RB5009"},{"device_id":2,"hostname":"192.0.2.2","sysName":"Ridgeway-core","hardware":"CCR2116"},{"device_id":3,"hostname":"192.0.2.42","sysName":"af-1","hardware":"AF5XHD"},{"device_id":4,"hostname":"192.0.2.5","sysName":"Ridgeway-sw","hardware":"CRS317-1G-16S+"}]}
         elif p=="/api/v0/devicegroups": body={"groups":[{"name":"Network Devices"},{"name":"Towers"}]}
         elif p.startswith("/api/v0/devicegroups/Network"): body={"devices":[{"device_id":1},{"device_id":2},{"device_id":4}]}
         else: self.send_response(404); self.end_headers(); return
@@ -37,7 +37,7 @@ class Dock(BaseHTTPRequestHandler):
             b=json.dumps({"State":{"Status":"running","StartedAt":"2026-12-23T09:00:00.1Z"},"Config":{"Image":"oxidized/oxidized:latest"},"HostConfig":{"RestartPolicy":{"Name":"unless-stopped"}}}).encode()
         elif "/logs" in self.path:
             def fr(s,t): d=t.encode(); return bytes([s,0,0,0])+len(d).to_bytes(4,"big")+d
-            b=fr(1,"I, [2026] INFO -- : Configuration updated\n")+fr(2,"W, [2026] WARN -- : 10.255.0.2 status no_connection\n")
+            b=fr(1,"I, [2026] INFO -- : Configuration updated\n")+fr(2,"W, [2026] WARN -- : 192.0.2.2 status no_connection\n")
         else: self.send_response(404); self.end_headers(); return
         self.send_response(200); self.send_header("Content-Length",str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_POST(self):

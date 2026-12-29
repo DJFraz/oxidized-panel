@@ -8,14 +8,14 @@ for d in ("ox", "data", "work", "remote.git"):
     shutil.rmtree(os.path.join(S, d), ignore_errors=True)
 os.makedirs(S + "/ox"); os.makedirs(S + "/data")
 
-# ---------- git fixture: bare repo with default/10.20.0.1 (2 versions) and 10.255.0.2
+# ---------- git fixture: bare repo with default/192.0.2.1 (2 versions) and 192.0.2.2
 W = S + "/work"
 def sh(*a, cwd=W): subprocess.run(a, cwd=cwd, check=True, capture_output=True)
 os.makedirs(W + "/default"); sh("git", "init", "-q", "-b", "master"); sh("git", "config", "user.email", "t@t"); sh("git", "config", "user.name", "t")
-open(W + "/default/10.20.0.1", "w").write("/ip address\nadd address=10.20.0.1/24 interface=ether1\n")
-open(W + "/10.255.0.2", "w").write("/system identity\nset name=aspen\n/ip address\nadd address=10.20.0.1/24 interface=ether1\n")
+open(W + "/default/192.0.2.1", "w").write("/ip address\nadd address=192.0.2.1/24 interface=ether1\n")
+open(W + "/192.0.2.2", "w").write("/system identity\nset name=birch\n/ip address\nadd address=192.0.2.1/24 interface=ether1\n")
 sh("git", "add", "-A"); sh("git", "commit", "-qm", "v1")
-open(W + "/default/10.20.0.1", "a").write("add address=10.20.1.1/24 interface=ether2\n"); sh("git", "commit", "-qam", "v2")
+open(W + "/default/192.0.2.1", "a").write("add address=192.0.2.129/24 interface=ether2\n"); sh("git", "commit", "-qam", "v2")
 sh("git", "clone", "-q", "--bare", W, S + "/ox/configs.git", cwd=S)
 
 open(S + "/ox/config", "w").write("""---
@@ -35,17 +35,17 @@ models: {routeros: {username: 'rosuser'}}
 """)
 
 # ---------- fake servers
-NEXT = []; STATUS = {"10.20.0.1": "success", "10.255.0.2": "success"}; HOOKS = []; KUMA = []; MAILS = []; TG = []
+NEXT = []; STATUS = {"192.0.2.1": "success", "192.0.2.2": "success"}; HOOKS = []; KUMA = []; MAILS = []; TG = []
 TG_TOKEN = "123456789:AAH" + "x" * 32
 class Ox(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
         if self.path == "/nodes.json":
             body = json.dumps([
-                {"name": "10.20.0.1", "full_name": "default/10.20.0.1", "ip": "127.0.0.1", "group": "default", "model": "RouterOS",
-                 "last": {"status": STATUS["10.20.0.1"], "end": "2026-12-23 10:00:00 UTC", "time": 2.3}},
-                {"name": "10.255.0.2", "full_name": "10.255.0.2", "ip": "127.0.0.1", "group": None, "model": "RouterOS",
-                 "last": {"status": STATUS["10.255.0.2"], "end": "2026-12-23 10:01:00 UTC", "time": 0.24}}])
+                {"name": "192.0.2.1", "full_name": "default/192.0.2.1", "ip": "127.0.0.1", "group": "default", "model": "RouterOS",
+                 "last": {"status": STATUS["192.0.2.1"], "end": "2026-12-23 10:00:00 UTC", "time": 2.3}},
+                {"name": "192.0.2.2", "full_name": "192.0.2.2", "ip": "127.0.0.1", "group": None, "model": "RouterOS",
+                 "last": {"status": STATUS["192.0.2.2"], "end": "2026-12-23 10:01:00 UTC", "time": 0.24}}])
         elif self.path.startswith("/node/next/") or self.path == "/reload":
             NEXT.append(self.path); body = '"ok"'
         elif self.path.startswith("/nodes?"):
@@ -62,12 +62,12 @@ class Lnms(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get("X-Auth-Token") != "lnmstok": self.send_response(401); self.end_headers(); return
         p = self.path
-        if p == "/api/v0/oxidized": body = [{"hostname": "10.20.0.1", "os": "RouterOS", "ip": "10.20.0.1", "group": "default"}, {"hostname": "10.255.0.2", "os": "RouterOS", "ip": "10.255.0.2"}, {"hostname": "10.206.15.42", "os": "Airfiber", "ip": "10.206.15.42"}, {"hostname": "10.30.0.5", "os": "RouterOS", "ip": "10.30.0.5"}]
+        if p == "/api/v0/oxidized": body = [{"hostname": "192.0.2.1", "os": "RouterOS", "ip": "192.0.2.1", "group": "default"}, {"hostname": "192.0.2.2", "os": "RouterOS", "ip": "192.0.2.2"}, {"hostname": "192.0.2.42", "os": "Airfiber", "ip": "192.0.2.42"}, {"hostname": "192.0.2.5", "os": "RouterOS", "ip": "192.0.2.5"}]
         elif p == "/api/v0/devices": body = {"devices": [
-            {"device_id": 1, "hostname": "10.20.0.1", "sysName": "Aspen", "display": "Aspen Tower", "hardware": "RB5009", "os": "routeros", "version": "7.20", "serial": "HEX1", "uptime": 864000, "status": 1},
-            {"device_id": 2, "hostname": "10.255.0.2", "sysName": "Midhill-core", "display": "{{ $sysName }}-rtr", "hardware": "CCR2116", "os": "routeros", "version": "7.19", "serial": "HEX2", "uptime": 86400, "status": 1},
-            {"device_id": 3, "hostname": "10.206.15.42", "sysName": "af-1", "hardware": "AF5XHD", "os": "airos-af", "status": 0},
-            {"device_id": 4, "hostname": "10.30.0.5", "sysName": "Midhill-sw", "hardware": "CRS317-1G-16S+", "os": "routeros", "status": 1}]}
+            {"device_id": 1, "hostname": "192.0.2.1", "sysName": "Birch", "display": "Birch Tower", "hardware": "RB5009", "os": "routeros", "version": "7.20", "serial": "HEX1", "uptime": 864000, "status": 1},
+            {"device_id": 2, "hostname": "192.0.2.2", "sysName": "Ridgeway-core", "display": "{{ $sysName }}-rtr", "hardware": "CCR2116", "os": "routeros", "version": "7.19", "serial": "HEX2", "uptime": 86400, "status": 1},
+            {"device_id": 3, "hostname": "192.0.2.42", "sysName": "af-1", "hardware": "AF5XHD", "os": "airos-af", "status": 0},
+            {"device_id": 4, "hostname": "192.0.2.5", "sysName": "Ridgeway-sw", "hardware": "CRS317-1G-16S+", "os": "routeros", "status": 1}]}
         elif p == "/api/v0/devicegroups": body = {"groups": [{"name": "Network Devices"}, {"name": "Towers"}]}
         elif p.startswith("/api/v0/devicegroups/Network"): body = {"devices": [{"device_id": 1}, {"device_id": 2}, {"device_id": 4}]}
         else: self.send_response(404); self.end_headers(); return
@@ -188,7 +188,7 @@ form = re.search(r"<form.*?</form>", h, re.S).group(0)
 assert r.status_code == 200 and 'value="ops&#34;&lt;b&gt;"' in form and "<b>" not in form, form
 assert re.search(r'name="password"[^>]*autofocus', h) and "Wrong username or password" in h
 T = login(c, "admin", "admin-password-123")
-h = get("/"); assert "10.255.0.2" in h and "Run command" in h and "Audit log" in h
+h = get("/"); assert "192.0.2.2" in h and "Run command" in h and "Audit log" in h
 print("1 login + dashboard ok")
 
 # ---------- users & roles
@@ -210,11 +210,11 @@ for u in ("/commands", "/source", "/credentials", "/users", "/audit", "/raw", "/
     get(u, 403, cl=vw)
 for u in ("/source", "/credentials", "/users", "/raw", "/service", "/notifications", "/github"):
     get(u, 403, cl=op)
-for u in ("/", "/changes", "/search?q=aspen", "/compare", "/inventory", "/jobs", "/node/10.255.0.2"):
+for u in ("/", "/changes", "/search?q=birch", "/compare", "/inventory", "/jobs", "/node/192.0.2.2"):
     get(u, cl=vw)
-post("/action/next", {"which": "10.20.0.1"}, 403, cl=vw, tok=VT)
-post("/action/next", {"which": "selected", "names": ["10.20.0.1", "10.255.0.2"]}, cl=op, tok=OT)
-assert NEXT[-2:] == ["/node/next/10.20.0.1", "/node/next/10.255.0.2"], NEXT
+post("/action/next", {"which": "192.0.2.1"}, 403, cl=vw, tok=VT)
+post("/action/next", {"which": "selected", "names": ["192.0.2.1", "192.0.2.2"]}, cl=op, tok=OT)
+assert NEXT[-2:] == ["/node/next/192.0.2.1", "/node/next/192.0.2.2"], NEXT
 print("2 users + roles ok")
 
 # ---------- source with extra devices and per-device settings
@@ -223,49 +223,49 @@ post("/source", {"form": "rules", "include_groups": ["Network Devices"], "exclud
                  "group_rules": "hardware CRS\\d switches", "extra_devices": "shop-sw routeros switches 10.9.9.9\nbad line with too many parts here\nlab1 edgeos", "name_by": "hostname"})
 assert any("wrong format" in m for _, m in flashes())
 h = get("/source"); assert "5 backed up, 1 skipped" in h and ">extra</span>" in h, re.findall(r"\d+ backed up[^<]*", h)
-post("/node-settings/10.255.0.2", {"username": "devuser", "password": "devpw", "enable": "en-secret", "ssh_port": str(SSHP), "group": ""})
+post("/node-settings/192.0.2.2", {"username": "devuser", "password": "devpw", "enable": "en-secret", "ssh_port": str(SSHP), "group": ""})
 # a link with only the name (Extra devices) goes to the device's group/name page, not "Oxidized doesn't list"
-r = c.get("/node/10.20.0.1"); assert r.status_code == 302 and r.headers["Location"].endswith("/node/default/10.20.0.1"), r.headers.get("Location")
-assert "doesn't list this device" not in get("/node/default/10.20.0.1")
-h = get("/node/10.255.0.2"); assert "devpw" not in h and "en-secret" not in h and "(set; blank keeps it)" in h and str(SSHP) in h
-post("/node-settings/10.255.0.2", {"username": "devuser", "ssh_port": "99999"}); assert any("between" in m for _, m in flashes())
+r = c.get("/node/192.0.2.1"); assert r.status_code == 302 and r.headers["Location"].endswith("/node/default/192.0.2.1"), r.headers.get("Location")
+assert "doesn't list this device" not in get("/node/default/192.0.2.1")
+h = get("/node/192.0.2.2"); assert "devpw" not in h and "en-secret" not in h and "(set; blank keeps it)" in h and str(SSHP) in h
+post("/node-settings/192.0.2.2", {"username": "devuser", "ssh_port": "99999"}); assert any("between" in m for _, m in flashes())
 post("/source/point", {"target": "panel"})
 cfg = core.load_config()[0]
 assert cfg["source"]["http"]["vars_map"] == {k: k for k in core.SOURCE_VARS} and cfg["source"]["http"]["map"]["password"] == "password"
 st = core.load_state()
 nodes = {n["hostname"]: n for n in c.get("/source/nodes.json", headers={"X-Auth-Token": st["source_token"]}).get_json()}
-assert set(nodes) == {"10.20.0.1", "10.255.0.2", "10.30.0.5", "shop-sw", "lab1"}, set(nodes)
-assert nodes["10.255.0.2"]["username"] == "devuser" and nodes["10.255.0.2"]["password"] == "devpw" and nodes["10.255.0.2"]["enable"] == "en-secret" and nodes["10.255.0.2"]["ssh_port"] == SSHP
-assert nodes["10.20.0.1"]["username"] == "rosuser" and nodes["10.20.0.1"]["password"] == "secret1" and "ssh_port" not in nodes["10.20.0.1"]
-assert nodes["10.30.0.5"]["group"] == "switches" and nodes["10.30.0.5"]["username"] == "swuser" and nodes["10.30.0.5"]["ssh_port"] == 2222
+assert set(nodes) == {"192.0.2.1", "192.0.2.2", "192.0.2.5", "shop-sw", "lab1"}, set(nodes)
+assert nodes["192.0.2.2"]["username"] == "devuser" and nodes["192.0.2.2"]["password"] == "devpw" and nodes["192.0.2.2"]["enable"] == "en-secret" and nodes["192.0.2.2"]["ssh_port"] == SSHP
+assert nodes["192.0.2.1"]["username"] == "rosuser" and nodes["192.0.2.1"]["password"] == "secret1" and "ssh_port" not in nodes["192.0.2.1"]
+assert nodes["192.0.2.5"]["group"] == "switches" and nodes["192.0.2.5"]["username"] == "swuser" and nodes["192.0.2.5"]["ssh_port"] == 2222
 assert nodes["shop-sw"]["ip"] == "10.9.9.9" and nodes["shop-sw"]["username"] == "swuser" and nodes["lab1"]["os"] == "edgeos" and nodes["lab1"]["username"] == "oxidized"
 assert c.get("/source/nodes.json").status_code == 401
 # name by sysName: override saved under the IP still applies; extra devices keep their name
-base = {"form": "rules", "include_groups": ["Network Devices"], "exclude_os": ["Airfiber"], "exclude_hosts": "Midhill-sw",
+base = {"form": "rules", "include_groups": ["Network Devices"], "exclude_os": ["Airfiber"], "exclude_hosts": "Ridgeway-sw",
         "group_rules": "hardware CRS\\d switches", "extra_devices": "shop-sw routeros switches 10.9.9.9"}
 post("/source", {**base, "name_by": "sysname"})
 nodes = {n["hostname"]: n for n in c.get("/source/nodes.json", headers={"X-Auth-Token": st["source_token"]}).get_json()}
-assert set(nodes) == {"Aspen", "Midhill-core", "shop-sw"}, set(nodes)          # Midhill-sw excluded by sysName
-assert nodes["Aspen"]["ip"] == "10.20.0.1" and nodes["Midhill-core"]["username"] == "devuser" and nodes["Midhill-core"]["ssh_port"] == SSHP
-h = get("/source"); assert "<b>Aspen</b>" in h and 'value="sysname" checked' in h
+assert set(nodes) == {"Birch", "Ridgeway-core", "shop-sw"}, set(nodes)          # Ridgeway-sw excluded by sysName
+assert nodes["Birch"]["ip"] == "192.0.2.1" and nodes["Ridgeway-core"]["username"] == "devuser" and nodes["Ridgeway-core"]["ssh_port"] == SSHP
+h = get("/source"); assert "<b>Birch</b>" in h and 'value="sysname" checked' in h
 assert core.safe_name("Tower 3 / AP#2") == "Tower 3 - AP#2" and core.safe_name(" a\tb. ") == "a b" and core.safe_name('x:y*"z') == "x-y-z"
 # LibreNMS display name (default): text, template, and fallback to sysName / hostname
 post("/source", {**base, "name_by": "display", "exclude_hosts": ""})
 nodes = {n["hostname"]: n for n in c.get("/source/nodes.json", headers={"X-Auth-Token": st["source_token"]}).get_json()}
-assert set(nodes) == {"Aspen Tower", "Midhill-core-rtr", "Midhill-sw", "shop-sw"}, set(nodes)
-assert nodes["Aspen Tower"]["ip"] == "10.20.0.1" and nodes["Midhill-core-rtr"]["username"] == "devuser"
+assert set(nodes) == {"Birch Tower", "Ridgeway-core-rtr", "Ridgeway-sw", "shop-sw"}, set(nodes)
+assert nodes["Birch Tower"]["ip"] == "192.0.2.1" and nodes["Ridgeway-core-rtr"]["username"] == "devuser"
 assert core.display_name({"hostname": "10.1.1.1"}) == "10.1.1.1" and core.display_name({"hostname": "h", "sysName": "s", "display": " "}) == "s"
 assert core.display_name({"hostname": "h", "sysName": "", "display": "{{ $sysName_fallback }}"}) == "h"
-h = get("/inventory"); assert "Aspen Tower" in h and "Midhill-core-rtr" in h
+h = get("/inventory"); assert "Birch Tower" in h and "Ridgeway-core-rtr" in h
 post("/source", {**base, "name_by": "sysname", "exclude_hosts": ""}); c.get("/source/nodes.json", headers={"X-Auth-Token": st["source_token"]})
 # custom name: stored under the LibreNMS hostname, keeps the other settings, clashes rejected or resolved
-post("/node-settings/Midhill-core", {"name": "Maple-Core", "username": "devuser", "ssh_port": str(SSHP)})
-st = core.load_state(); assert st["overrides"]["10.255.0.2"]["name"] == "Maple-Core" and "Midhill-core" not in st["overrides"]
+post("/node-settings/Ridgeway-core", {"name": "Maple-Core", "username": "devuser", "ssh_port": str(SSHP)})
+st = core.load_state(); assert st["overrides"]["192.0.2.2"]["name"] == "Maple-Core" and "Ridgeway-core" not in st["overrides"]
 nodes = {n["hostname"]: n for n in c.get("/source/nodes.json", headers={"X-Auth-Token": st["source_token"]}).get_json()}
-assert "Maple-Core" in nodes and nodes["Maple-Core"]["password"] == "devpw" and nodes["Maple-Core"]["_key"] == "10.255.0.2", nodes
-assert core.override_key(st, "Maple-Core") == "10.255.0.2"
+assert "Maple-Core" in nodes and nodes["Maple-Core"]["password"] == "devpw" and nodes["Maple-Core"]["_key"] == "192.0.2.2", nodes
+assert core.override_key(st, "Maple-Core") == "192.0.2.2"
 assert "Maple-Core" in get("/node/Maple-Core") and 'value="Maple-Core"' in get("/node/Maple-Core")
-post("/node-settings/Maple-Core", {"name": "aspen", "username": "devuser", "ssh_port": str(SSHP)}); assert any("already called" in m for _, m in flashes())
+post("/node-settings/Maple-Core", {"name": "birch", "username": "devuser", "ssh_port": str(SSHP)}); assert any("already called" in m for _, m in flashes())
 post("/node-settings/Maple-Core", {"name": "bad/name", "username": "devuser"}); assert any("contain /" in m for _, m in flashes())
 post("/node-settings/Maple-Core", {"name": "Maple Core", "username": "devuser", "ssh_port": str(SSHP)})
 assert "Maple Core" in {n["hostname"] for n in c.get("/source/nodes.json", headers={"X-Auth-Token": st["source_token"]}).get_json()}
@@ -273,11 +273,11 @@ h = get("/node/Maple%20Core"); assert 'value="Maple Core"' in h
 r = post("/action/next", {"which": "Maple Core", "back": "/node/Maple Core"}); assert r.headers["Location"].endswith("/node/Maple%20Core"), r.headers["Location"]
 assert NEXT[-1] == "/node/next/Maple%20Core", NEXT[-1]
 post("/node-settings/Maple Core", {"name": "Maple-Core", "username": "devuser", "ssh_port": str(SSHP)})
-core.update_state(lambda s: s["overrides"]["10.255.0.2"].__setitem__("name", "Aspen"))   # clash slipped past: custom gives way
+core.update_state(lambda s: s["overrides"]["192.0.2.2"].__setitem__("name", "Birch"))   # clash slipped past: custom gives way
 res = {r["facts"]["hostname"]: r for r in core.compute_nodes(core.load_state())}
-assert res["10.255.0.2"]["node"]["hostname"] == "Midhill-core" and res["10.255.0.2"].get("name_clash") and res["10.20.0.1"]["node"]["hostname"] == "Aspen"
+assert res["192.0.2.2"]["node"]["hostname"] == "Ridgeway-core" and res["192.0.2.2"].get("name_clash") and res["192.0.2.1"]["node"]["hostname"] == "Birch"
 assert "name clash" in get("/source")
-core.update_state(lambda s: s["overrides"]["10.255.0.2"].pop("name"))
+core.update_state(lambda s: s["overrides"]["192.0.2.2"].pop("name"))
 post("/source", {**base, "name_by": "hostname", "exclude_hosts": "", "extra_devices": "shop-sw routeros switches 10.9.9.9\nlab1 edgeos"})
 # OS -> model map: applies to LibreNMS and extra devices; the preview shows where a model came from and warns
 post("/source", {**base, "name_by": "hostname", "exclude_hosts": "", "exclude_os": [],
@@ -287,7 +287,7 @@ st = core.load_state(); assert st["rules"]["os_map"] == {"airfiber": "airos", "e
 assert any("Ignored line" in m and "x" in m for _, m in flashes()), "half-filled map row reported"
 facts = {r["facts"]["name"]: r["facts"] for r in core.compute_nodes(st)}
 assert facts["olt-9"]["os"] == "edgeos" and facts["olt-9"]["os_by"] == "map" and facts["olt-9"]["src_os"] == "EdgeOSOLT"
-assert facts["10.206.15.42"]["os"] == "airos" and facts["shop-sw"]["os"] == "routeros" and facts["shop-sw"]["os_by"] == "source"
+assert facts["192.0.2.42"]["os"] == "airos" and facts["shop-sw"]["os"] == "routeros" and facts["shop-sw"]["os_by"] == "source"
 h = get("/source")
 assert "from EdgeOSOLT" in h and 'value="edgeosolt"' in h and 'list="ox-models"' in h and '<option value="routeros">' in h
 row = h[h.find("<b>odd-1</b>"):]; row = row[:row.find("</tr>")]
@@ -303,7 +303,7 @@ post("/credentials", {"action": "global", "username": "oxidized", "ssh_port": st
 post("/credentials", {"action": "push_default", "username": "pushuser", "password": "pushpw"})
 post("/credentials", {"action": "push_save", "kind": "groups", "name": "switches", "username": "swpush", "password": "x"})
 st = core.load_state(); cfg = core.load_config()[0]
-assert core.resolve_access(cfg, st, "10.20.0.1", "RouterOS", "default", "push") == {"username": "pushuser", "password": "pushpw", "vars": {"remove_secret": True, "ssh_port": SSHP}}
+assert core.resolve_access(cfg, st, "192.0.2.1", "RouterOS", "default", "push") == {"username": "pushuser", "password": "pushpw", "vars": {"remove_secret": True, "ssh_port": SSHP}}
 assert core.resolve_access(cfg, st, "x", "routeros", "switches", "push")["username"] == "swpush"
 assert core.resolve_access(cfg, st, "x", "routeros", "switches")["vars"]["ssh_port"] == 2222
 h = get("/credentials"); assert "pushpw" not in h and "swpass" not in h and "secret1" not in h and "pushuser" in h
@@ -362,34 +362,34 @@ post("/credentials", {"action": "push_delete", "kind": "groups", "name": "switch
 print("4 credentials ok")
 
 # ---------- run commands
-h = get("/commands?names=10.20.0.1", cl=op); assert 'value="10.20.0.1" checked' in h and 'value="push"' not in h
-post("/commands", {"action": "run", "names": ["10.20.0.1"], "command": "/system x", "cred": "push", "mode": "script", "confirm": "1"}, 403, cl=op, tok=OT)
-r = post("/commands", {"action": "run", "names": ["10.20.0.1", "10.255.0.2"], "command": "/system resource print\n/ip address print",
+h = get("/commands?names=192.0.2.1", cl=op); assert 'value="192.0.2.1" checked' in h and 'value="push"' not in h
+post("/commands", {"action": "run", "names": ["192.0.2.1"], "command": "/system x", "cred": "push", "mode": "script", "confirm": "1"}, 403, cl=op, tok=OT)
+r = post("/commands", {"action": "run", "names": ["192.0.2.1", "192.0.2.2"], "command": "/system resource print\n/ip address print",
                       "cred": "backup", "mode": "lines", "threads": "2", "stop_on_error": "1"}, cl=op, tok=OT)
 jid = r.headers["Location"].rsplit("/", 1)[1]; j = wait_job(jid)
-assert j["status"] == "done" and j["results"]["10.20.0.1"]["status"] == "ok", j["results"]
-assert "ran[rosuser]: /ip address print" in j["results"]["10.20.0.1"]["output"] and ">>> /system resource print" in j["results"]["10.20.0.1"]["output"]
-assert "ran[devuser]" in j["results"]["10.255.0.2"]["output"]          # per-device override login used
+assert j["status"] == "done" and j["results"]["192.0.2.1"]["status"] == "ok", j["results"]
+assert "ran[rosuser]: /ip address print" in j["results"]["192.0.2.1"]["output"] and ">>> /system resource print" in j["results"]["192.0.2.1"]["output"]
+assert "ran[devuser]" in j["results"]["192.0.2.2"]["output"]          # per-device override login used
 h = get(f"/jobs/{jid}", cl=vw); assert "ran[rosuser]" in h
 assert get(f"/jobs/{jid}?format=json", cl=vw).count('"ok"') >= 2
 assert "ran[devuser]" in get(f"/jobs/{jid}?download=1", cl=vw)
 # error output -> warning, stop on error with one thread skips the rest
-r = post("/commands", {"action": "run", "names": ["10.20.0.1", "10.255.0.2"], "command": "bad thing", "cred": "backup", "mode": "script", "threads": "1", "stop_on_error": "1"})
+r = post("/commands", {"action": "run", "names": ["192.0.2.1", "192.0.2.2"], "command": "bad thing", "cred": "backup", "mode": "script", "threads": "1", "stop_on_error": "1"})
 j = wait_job(r.headers["Location"].rsplit("/", 1)[1])
 assert sorted(x["status"] for x in j["results"].values()) == ["skipped", "warning"], j["results"] ; assert j["status"] == "stopped"
 # push account: needs typed confirmation, uses pushuser, backs up afterwards
-post("/commands", {"action": "run", "names": ["10.20.0.1", "10.255.0.2"], "command": "/ip dns set servers=1.1.1.1", "cred": "push", "mode": "script", "confirm": "1"})
+post("/commands", {"action": "run", "names": ["192.0.2.1", "192.0.2.2"], "command": "/ip dns set servers=1.1.1.1", "cred": "push", "mode": "script", "confirm": "1"})
 assert any("type the number" in m for _, m in flashes())
 n0 = len(NEXT)
-r = post("/commands", {"action": "run", "names": ["10.20.0.1", "10.255.0.2"], "command": "/ip dns set servers=1.1.1.1", "cred": "push", "mode": "script", "confirm": "2", "backup_after": "1"})
+r = post("/commands", {"action": "run", "names": ["192.0.2.1", "192.0.2.2"], "command": "/ip dns set servers=1.1.1.1", "cred": "push", "mode": "script", "confirm": "2", "backup_after": "1"})
 j = wait_job(r.headers["Location"].rsplit("/", 1)[1])
-assert all("ran[pushuser]" in x["output"] for x in j["results"].values()) and sorted(j["backups"]) == ["10.20.0.1", "10.255.0.2"] and len(NEXT) == n0 + 2
+assert all("ran[pushuser]" in x["output"] for x in j["results"].values()) and sorted(j["backups"]) == ["192.0.2.1", "192.0.2.2"] and len(NEXT) == n0 + 2
 # bad login -> error, not crash
-core.update_state(lambda s: s["overrides"]["10.255.0.2"].__setitem__("password", "wrong"))
-r = post("/commands", {"action": "run", "names": ["10.255.0.2"], "command": "x", "cred": "backup", "mode": "script"})
-j = wait_job(r.headers["Location"].rsplit("/", 1)[1]); assert j["results"]["10.255.0.2"]["status"] == "error" and "Authentication" in j["results"]["10.255.0.2"]["output"]
+core.update_state(lambda s: s["overrides"]["192.0.2.2"].__setitem__("password", "wrong"))
+r = post("/commands", {"action": "run", "names": ["192.0.2.2"], "command": "x", "cred": "backup", "mode": "script"})
+j = wait_job(r.headers["Location"].rsplit("/", 1)[1]); assert j["results"]["192.0.2.2"]["status"] == "error" and "Authentication" in j["results"]["192.0.2.2"]["output"]
 # stop a running job
-r = post("/commands", {"action": "run", "names": ["10.20.0.1", "10.255.0.2"], "command": "slow", "cred": "backup", "mode": "script", "threads": "1"})
+r = post("/commands", {"action": "run", "names": ["192.0.2.1", "192.0.2.2"], "command": "slow", "cred": "backup", "mode": "script", "threads": "1"})
 jid = r.headers["Location"].rsplit("/", 1)[1]; time.sleep(0.3); post(f"/jobs/{jid}/stop", {}, cl=op, tok=OT)
 j = wait_job(jid); assert j["status"] == "stopped" and "skipped" in [x["status"] for x in j["results"].values()]
 # presets: admin only
@@ -463,15 +463,15 @@ monitor.send(n2, "S", "short", "x" * 9000); assert len(TG[-1]["text"]) == 4096 a
 assert "test from the Oxidized Panel" in MAILS[-1] and "a@example.com, b@example.com" in MAILS[-1] and HOOKS[-1]["text"].startswith("*Oxidized Panel: test")
 assert monitor.cycle() == []                                  # baseline
 assert KUMA[-1].startswith("/api/push/abc?status=up")
-STATUS["10.255.0.2"] = "no_connection"
-open(W + "/10.255.0.2", "a").write("/ip dns\nset servers=1.1.1.1\n"); sh("git", "commit", "-qam", "dns"); sh("git", "push", "-q", S + "/ox/configs.git", "HEAD:master")
+STATUS["192.0.2.2"] = "no_connection"
+open(W + "/192.0.2.2", "a").write("/ip dns\nset servers=1.1.1.1\n"); sh("git", "commit", "-qam", "dns"); sh("git", "push", "-q", S + "/ox/configs.git", "HEAD:master")
 nm = len(MAILS); ev = monitor.cycle()
 kinds = sorted(e["kind"] for e in ev); assert kinds == ["change", "fail"], ev
 assert len(MAILS) == nm + 1 and "Oxidized: 1 failed, 1 changed" in MAILS[-1] and "set servers=1.1.1.1" in MAILS[-1]
-assert "10.255.0.2: backup failed (no_connection)" in HOOKS[-1]["text"] and "diff" not in HOOKS[-1]
+assert "192.0.2.2: backup failed (no_connection)" in HOOKS[-1]["text"] and "diff" not in HOOKS[-1]
 assert "Oxidized: 1 failed, 1 changed" in TG[-1]["text"] and "set servers=1.1.1.1" in TG[-1]["text"], "Telegram gets the diff"
-assert "status=down" in KUMA[-1] and "10.255.0.2" in KUMA[-1]
-STATUS["10.255.0.2"] = "success"; ev = monitor.cycle(); assert [e["kind"] for e in ev] == ["recover"]
+assert "status=down" in KUMA[-1] and "192.0.2.2" in KUMA[-1]
+STATUS["192.0.2.2"] = "success"; ev = monitor.cycle(); assert [e["kind"] for e in ev] == ["recover"]
 assert monitor.cycle() == []                                  # nothing new
 h = get("/notifications"); assert "Recently sent" in h and "backup works again" in h and 'value="p"' not in h
 print("6 notifications ok")
@@ -479,19 +479,19 @@ print("6 notifications ok")
 # ---------- diff page: the previous version of this device's file, labelled correctly
 def oids(path): return subprocess.run(["git", "--git-dir", S + "/ox/configs.git", "log", "--format=%H", "--", path],
                                       capture_output=True, text=True, check=True).stdout.split()
-d1, d2 = oids("default/10.20.0.1")[:2], oids("10.255.0.2")
-h = get(f"/node-diff/default/10.20.0.1?new={d1[0]}")
-assert f"{d1[1][:8]} → {d1[0][:8]}" in h and "add address=10.20.1.1/24" in h, h[h.find("<h1"):][:200]
-h = get(f"/node-diff/10.255.0.2?new={d2[0]}")    # another device's commit lies in between: skipped
+d1, d2 = oids("default/192.0.2.1")[:2], oids("192.0.2.2")
+h = get(f"/node-diff/default/192.0.2.1?new={d1[0]}")
+assert f"{d1[1][:8]} → {d1[0][:8]}" in h and "add address=192.0.2.129/24" in h, h[h.find("<h1"):][:200]
+h = get(f"/node-diff/192.0.2.2?new={d2[0]}")    # another device's commit lies in between: skipped
 assert f"{d2[1][:8]} → {d2[0][:8]}" in h and "set servers=1.1.1.1" in h and d1[0][:8] not in h.split("<h1", 1)[1][:200]
-h = get(f"/node-diff/10.255.0.2?new={d2[-1]}")
-assert f"first version {d2[-1][:8]}" in h and "set name=aspen" in h
-h = get(f"/node-diff/10.255.0.2?new={d2[0]}&old={d2[-1]}"); assert f"{d2[-1][:8]} → {d2[0][:8]}" in h
+h = get(f"/node-diff/192.0.2.2?new={d2[-1]}")
+assert f"first version {d2[-1][:8]}" in h and "set name=birch" in h
+h = get(f"/node-diff/192.0.2.2?new={d2[0]}&old={d2[-1]}"); assert f"{d2[-1][:8]} → {d2[0][:8]}" in h
 print("6b diff page ok")
 
 # ---------- changes, compare, inventory, search, audit, service
 h = get("/changes", cl=vw); assert h.count("what changed") == 4, h.count("what changed")
-h = get("/compare?a=default/10.20.0.1&b=10.255.0.2", cl=vw); assert 'class="add">+set name=aspen' in h and 'class="del">-add address=10.20.1.1' in h
+h = get("/compare?a=default/192.0.2.1&b=192.0.2.2", cl=vw); assert 'class="add">+set name=birch' in h and 'class="del">-add address=192.0.2.129' in h
 h = get("/inventory", cl=vw); assert "HEX1" in h and "7.20" in h and "10.0" in h
 r = vw.get("/inventory?csv=1"); assert r.headers["Content-Type"].startswith("text/csv") and "HEX2" in r.get_data(as_text=True)
 assert "1 match" in get("/search?q=1.1.1.1", cl=vw)
@@ -517,12 +517,12 @@ assert "keep-users=yes run-after-reset=restore.rsc" in h and "verbose=yes dry-ru
 assert "querySelectorAll('pre.cmd')" in h and "copy-cmd" in h, "command boxes get a Copy button"
 assert "run-after-reset=restore.rsc" in h and "&lt;router-ip&gt;" in h and "Restoring configs" in h
 b = Bal(); b.feed(h); assert not b.err and not b.stack, (b.err[:3], b.stack)
-h = get("/node/default/10.20.0.1", cl=vw)
-assert 'id="restoredlg"' in h and "Restore 10.20.0.1" in h and "MikroTik RouterOS" in h and "admin@127.0.0.1" in h
+h = get("/node/default/192.0.2.1", cl=vw)
+assert 'id="restoredlg"' in h and "Restore 192.0.2.1" in h and "MikroTik RouterOS" in h and "admin@127.0.0.1" in h
 assert "commit-confirm" not in h and h.count("<title>") == 1 and "<dialog" not in h.split("</title>")[0]
 b = Bal(); b.feed(h); assert not b.err and not b.stack, (b.err[:3], b.stack)
-r = vw.get("/node-version/default/10.20.0.1?oid=" + re.search(r"oid=([0-9a-f]{40})", h).group(1) + "&download=1")
-cd = r.headers["Content-Disposition"]; assert '.rsc"' in cd and "filename*=UTF-8''10.20.0.1-" in cd, cd
+r = vw.get("/node-version/default/192.0.2.1?oid=" + re.search(r"oid=([0-9a-f]{40})", h).group(1) + "&download=1")
+cd = r.headers["Content-Disposition"]; assert '.rsc"' in cd and "filename*=UTF-8''192.0.2.1-" in cd, cd
 assert A.download_header("Café Tower-1a2b.rsc") == 'attachment; filename="Caf_ Tower-1a2b.rsc"; filename*=UTF-8\'\'Caf%C3%A9%20Tower-1a2b.rsc'
 print("7b restore help ok")
 # Oxidized web through the panel: port 8081 only, login and operator role, not from other sites
@@ -563,31 +563,31 @@ print("8 settings ok")
 # ---------- tags: rules (all matches), typed on a device, LibreNMS groups; used on Devices and Run commands
 post("/source", {"form": "rules", "include_groups": ["Network Devices"], "exclude_os": ["Airfiber"], "exclude_hosts": "", "name_by": "hostname",
                  "group_rules": "", "extra_devices": "", "lnms_group_tags": "1",
-                 "tag_rules": "hardware ^CCR core\nsysname ^Midhill maple\nos routeros \"RouterOS 7\"\nbroken"})
+                 "tag_rules": "hardware ^CCR core\nsysname ^Ridgeway maple\nos routeros \"RouterOS 7\"\nbroken"})
 assert any("wrong format" in m for _, m in flashes())                     # 4-part line and 1-part line rejected
 assert [r["tag"] for r in core.load_state()["rules"]["tag_rules"]] == ["core", "maple"]
-post("/node-settings/10.20.0.1", {"tags": "Tower, Maple  aspen", "username": ""})
-assert core.load_state()["overrides"]["10.20.0.1"]["tags"] == ["aspen", "maple", "tower"]
+post("/node-settings/192.0.2.1", {"tags": "Tower, Maple  birch", "username": ""})
+assert core.load_state()["overrides"]["192.0.2.1"]["tags"] == ["birch", "maple", "tower"]
 tg = core.tags_by_name()
-assert tg["10.20.0.1"] == ["aspen", "maple", "network-devices", "tower"], tg
-assert tg["10.255.0.2"] == ["core", "maple", "network-devices"] and tg["10.30.0.5"] == ["maple", "network-devices"], tg
+assert tg["192.0.2.1"] == ["birch", "maple", "network-devices", "tower"], tg
+assert tg["192.0.2.2"] == ["core", "maple", "network-devices"] and tg["192.0.2.5"] == ["maple", "network-devices"], tg
 h = get("/source"); assert '<span class="badge">core</span>' in h and 'name="lnms_group_tags" value="1" checked' in h
 h = get("/"); assert 'data-tag="core"' in h and 'data-tag="tower"' in h
-h = get("/node/default/10.20.0.1"); assert 'value="aspen, maple, tower"' in h and '<span class="badge">network-devices</span>' in h
+h = get("/node/default/192.0.2.1"); assert 'value="birch, maple, tower"' in h and '<span class="badge">network-devices</span>' in h
 h = get("/commands", cl=op); assert '<option value="maple">maple</option>' in h and 'data-tags=" core maple network-devices "' in h
-post("/node-settings/10.20.0.1", {"tags": "", "username": ""}); assert "tower" not in core.tags_by_name()["10.20.0.1"]
-post("/node-settings/10.20.0.1", {"tags": "tower", "username": ""})
-post("/node-settings/10.20.0.1", {"tags": "tower", "name": "Aspen-Twr", "username": ""})   # rename keeps tags
-assert core.tags_by_name()["Aspen-Twr"] == ["network-devices", "tower"], core.tags_by_name()
+post("/node-settings/192.0.2.1", {"tags": "", "username": ""}); assert "tower" not in core.tags_by_name()["192.0.2.1"]
+post("/node-settings/192.0.2.1", {"tags": "tower", "username": ""})
+post("/node-settings/192.0.2.1", {"tags": "tower", "name": "Birch-Twr", "username": ""})   # rename keeps tags
+assert core.tags_by_name()["Birch-Twr"] == ["network-devices", "tower"], core.tags_by_name()
 # tags already in use are suggested, most used first, with how many devices have them
 items = core.tag_items(); assert ["network-devices", "3 devices"] in items and ["tower", "1 device"] in items, items
 assert items == sorted(items, key=lambda x: (-int(x[1].split()[0]), x[0]))
-h = get("/node/Aspen-Twr"); assert "suggest.js" in h and '["tower", "1 device"]' in h and "{multi: true}" in h
+h = get("/node/Birch-Twr"); assert "suggest.js" in h and '["tower", "1 device"]' in h and "{multi: true}" in h
 h = get("/"); assert "suggest(document.getElementById('tagin')" in h and '"tower"' in h
 assert "suggest(" not in get("/", cl=op), "the tag editor is for admins"
 assert c.get("/static/suggest.js").status_code == 200
 # device type: suggestions (models in use first, then all Oxidized has), where the default comes from, warnings
-h = get("/node/Aspen-Twr"); assert "suggest(m, " in h and '["routeros", "' in h and "from LibreNMS or the OS map" in h
+h = get("/node/Birch-Twr"); assert "suggest(m, " in h and '["routeros", "' in h and "from LibreNMS or the OS map" in h
 assert "Oxidized has no model called" not in h
 h = get("/"); assert "input[name=model]')" in h and "Oxidized skips" not in h
 core.write_source_cache(core.cached_source() + [{"hostname": "odd-9", "ip": "10.9.9.99", "os": "edgeosolt", "group": "default"}])
@@ -596,37 +596,37 @@ assert "Oxidized has no model called <b>edgeosolt</b>" in get("/node/odd-9")
 assert "Oxidized skips" not in get("/", cl=op)
 core.write_source_cache([x for x in core.cached_source() if x["hostname"] != "odd-9"])
 print("8b tags ok")
-j = vw.get("/nodes-status.json").get_json(); assert {x["name"] for x in j} == {"10.20.0.1", "10.255.0.2"} and j[0]["status"] in ("success", "no_connection"), j
+j = vw.get("/nodes-status.json").get_json(); assert {x["name"] for x in j} == {"192.0.2.1", "192.0.2.2"} and j[0]["status"] in ("success", "no_connection"), j
 assert A.app.test_client().get("/nodes-status.json").status_code == 302      # needs a login
-h = get("/"); assert 'id="refbtn"' in h and "Re-read device list" in h and 'data-name="10.255.0.2"' in h and 'class="st"' in h
+h = get("/"); assert 'id="refbtn"' in h and "Re-read device list" in h and 'data-name="192.0.2.2"' in h and 'class="st"' in h
 print("8c refresh ok")
 # Edit settings window: one device or many; only "changed" fields are touched; tags added/removed per device
-post("/node-settings/Aspen-Twr", {"name": "", "tags": "tower", "username": ""})        # back to its IP name
+post("/node-settings/Birch-Twr", {"name": "", "tags": "tower", "username": ""})        # back to its IP name
 SAVE = "/devices/settings"
-post(SAVE, {"names": ["10.20.0.1", "10.255.0.2"], "tags_add": "Fiber,POP", "tags_remove": ""})
-tg = core.tags_by_name(); assert {"fiber", "pop"} <= set(tg["10.20.0.1"]) and {"fiber", "pop"} <= set(tg["10.255.0.2"]), tg
-assert core.load_state()["overrides"]["10.255.0.2"]["username"] == "devuser"         # untouched fields kept
-post(SAVE, {"names": ["10.20.0.1", "10.255.0.2"], "changed": ["group", "ssh_port"], "group": "pops", "ssh_port": "2200",
+post(SAVE, {"names": ["192.0.2.1", "192.0.2.2"], "tags_add": "Fiber,POP", "tags_remove": ""})
+tg = core.tags_by_name(); assert {"fiber", "pop"} <= set(tg["192.0.2.1"]) and {"fiber", "pop"} <= set(tg["192.0.2.2"]), tg
+assert core.load_state()["overrides"]["192.0.2.2"]["username"] == "devuser"         # untouched fields kept
+post(SAVE, {"names": ["192.0.2.1", "192.0.2.2"], "changed": ["group", "ssh_port"], "group": "pops", "ssh_port": "2200",
             "username": "IGNORED", "tags_remove": "pop,core"})
 ov = core.load_state()["overrides"]
-assert ov["10.20.0.1"]["group"] == "pops" and ov["10.255.0.2"]["ssh_port"] == 2200 and ov["10.255.0.2"]["username"] == "devuser"
-assert "username" not in ov["10.20.0.1"] and "pop" not in core.tags_by_name()["10.255.0.2"] and "core" in core.tags_by_name()["10.255.0.2"]
+assert ov["192.0.2.1"]["group"] == "pops" and ov["192.0.2.2"]["ssh_port"] == 2200 and ov["192.0.2.2"]["username"] == "devuser"
+assert "username" not in ov["192.0.2.1"] and "pop" not in core.tags_by_name()["192.0.2.2"] and "core" in core.tags_by_name()["192.0.2.2"]
 assert any("tag rule or LibreNMS group" in m for _, m in flashes())
-post(SAVE, {"names": ["10.20.0.1", "10.255.0.2"], "changed": ["group", "password"], "group": "", "password": ""})
-ov = core.load_state()["overrides"]; assert "group" not in ov["10.20.0.1"] and "password" not in ov["10.255.0.2"]
-core.update_state(lambda s: s["overrides"]["10.255.0.2"].__setitem__("password", "devpw"))
-post(SAVE, {"names": ["10.20.0.1", "10.255.0.2"], "changed": ["name"], "name": "X"}); assert any("one device at a time" in m for _, m in flashes())
-post(SAVE, {"names": ["10.20.0.1"], "changed": ["ssh_port"], "ssh_port": "99999"}); assert any("between 1 and 65535" in m for _, m in flashes())
-post(SAVE, {"names": ["10.20.0.1"], "changed": ["name"], "name": "10.255.0.2"}); assert any("already called" in m for _, m in flashes())
-post(SAVE, {"names": ["10.20.0.1"]}); assert any("Nothing was changed" in m for _, m in flashes())
-post(SAVE, {"names": ["10.20.0.1"], "changed": ["password"], "password": "s3cret!"}); assert core.load_state()["overrides"]["10.20.0.1"]["password"] == "s3cret!"
-post(SAVE, {"names": ["10.20.0.1"], "tags_add": "x"}, 403, cl=op, tok=OT)
+post(SAVE, {"names": ["192.0.2.1", "192.0.2.2"], "changed": ["group", "password"], "group": "", "password": ""})
+ov = core.load_state()["overrides"]; assert "group" not in ov["192.0.2.1"] and "password" not in ov["192.0.2.2"]
+core.update_state(lambda s: s["overrides"]["192.0.2.2"].__setitem__("password", "devpw"))
+post(SAVE, {"names": ["192.0.2.1", "192.0.2.2"], "changed": ["name"], "name": "X"}); assert any("one device at a time" in m for _, m in flashes())
+post(SAVE, {"names": ["192.0.2.1"], "changed": ["ssh_port"], "ssh_port": "99999"}); assert any("between 1 and 65535" in m for _, m in flashes())
+post(SAVE, {"names": ["192.0.2.1"], "changed": ["name"], "name": "192.0.2.2"}); assert any("already called" in m for _, m in flashes())
+post(SAVE, {"names": ["192.0.2.1"]}); assert any("Nothing was changed" in m for _, m in flashes())
+post(SAVE, {"names": ["192.0.2.1"], "changed": ["password"], "password": "s3cret!"}); assert core.load_state()["overrides"]["192.0.2.1"]["password"] == "s3cret!"
+post(SAVE, {"names": ["192.0.2.1"], "tags_add": "x"}, 403, cl=op, tok=OT)
 h = get("/"); assert 'id="editor"' in h and "Edit settings" in h and "s3cret" not in h and '"has_password": true' in h
 info = json.loads(re.search(r'<script id="devinfo" type="application/json">(.*?)</script>', h, re.S).group(1))
-assert info["10.255.0.2"]["ov"]["ssh_port"] == 2200 and "password" not in info["10.255.0.2"]["ov"] and info["10.20.0.1"]["has_password"]
+assert info["192.0.2.2"]["ov"]["ssh_port"] == 2200 and "password" not in info["192.0.2.2"]["ov"] and info["192.0.2.1"]["has_password"]
 h = get("/", cl=op); assert 'id="editor"' not in h and 'id="selbar"' in h and "openEditor(selectedNames())" not in h and 'title="Edit settings"' not in h
 assert "device settings saved" in get("/audit")
-core.update_state(lambda s: s["overrides"]["10.20.0.1"].pop("password"))
+core.update_state(lambda s: s["overrides"]["192.0.2.1"].pop("password"))
 print("8d edit window ok")
 
 # ---------- v1 state migration
@@ -644,7 +644,7 @@ assert core.local_time("2026-12-23T17:00:00.123456789Z") == "2026-12-23 09:00:00
 assert core.local_time("2026-12-23 17:00:00 +0000") == "2026-12-23 09:00:00"
 assert core.local_time("2026-12-23 09:00:00") == "2026-12-23 09:00:00"                # no zone: as it is
 assert core.local_time("") == "" and core.local_time(None) == "" and core.local_time("soon") == "soon"
-h = get("/node/default/10.20.0.1"); assert "2026-12-23 02:00:00" in h, "last run in local time"   # fake: 10:00 UTC
+h = get("/node/default/192.0.2.1"); assert "2026-12-23 02:00:00" in h, "last run in local time"   # fake: 10:00 UTC
 assert ">America/Los_Angeles</span>" in h, "time zone in the sidebar footer"
 del os.environ["TZ"]; _time.tzset()
 print("10 time zone ok")
@@ -707,26 +707,26 @@ REPO = S + "/ox/configs.git"
 def ls(): return subprocess.run(["git", "--git-dir", REPO, "ls-tree", "-r", "--name-only", "HEAD"], capture_output=True, text=True, check=True).stdout.split()
 sh("git", "pull", "-q", REPO, "master")
 os.makedirs(W + "/old", exist_ok=True)
-open(W + "/default/10.20.0-1", "w").write("old name of 10.20.0.1\n")        # a renamed device's old file
+open(W + "/default/192.0.2-1", "w").write("old name of 192.0.2.1\n")        # a renamed device's old file
 open(W + "/old/gone-router", "w").write("removed device\n")
 sh("git", "add", "-A"); sh("git", "commit", "-qm", "old files"); sh("git", "push", "-q", REPO, "HEAD:master")
 h = get("/changes")
-assert "Files with no current device (2)" in h and 'value="configs.git|default/10.20.0-1"' in h and 'value="configs.git|old/gone-router"' in h, h[h.find("leftover"):][:600]
-assert 'value="configs.git|default/10.20.0.1"' not in h and 'value="configs.git|10.255.0.2"' not in h, "current devices are never listed"
-assert "<td>10.20.0.1</td>" in h, "the renamed file's likely current device"
+assert "Files with no current device (2)" in h and 'value="configs.git|default/192.0.2-1"' in h and 'value="configs.git|old/gone-router"' in h, h[h.find("leftover"):][:600]
+assert 'value="configs.git|default/192.0.2.1"' not in h and 'value="configs.git|192.0.2.2"' not in h, "current devices are never listed"
+assert "<td>192.0.2.1</td>" in h, "the renamed file's likely current device"
 post("/users", {"action": "save", "name": "op2", "role": "operator", "password": "operator-pass-22"})
 op2 = A.app.test_client(); OT2 = login(op2, "op2", "operator-pass-22")
 assert "Files with no current device" not in get("/changes", cl=op2), "admins only"
-post("/changes/remove-files", {"file": ["configs.git|default/10.20.0-1"]}, 403, cl=op2, tok=OT2)
+post("/changes/remove-files", {"file": ["configs.git|default/192.0.2-1"]}, 403, cl=op2, tok=OT2)
 before = ls()
-post("/changes/remove-files", {"file": ["configs.git|default/10.20.0-1", "configs.git|default/10.20.0.1", "configs.git|../x"]})
+post("/changes/remove-files", {"file": ["configs.git|default/192.0.2-1", "configs.git|default/192.0.2.1", "configs.git|../x"]})
 after = ls()
-assert "default/10.20.0-1" not in after and "default/10.20.0.1" in after and "10.255.0.2" in after and "old/gone-router" in after, after
-assert set(before) - set(after) == {"default/10.20.0-1"}, "a current device's file is never removed, whatever is posted"
+assert "default/192.0.2-1" not in after and "default/192.0.2.1" in after and "192.0.2.2" in after and "old/gone-router" in after, after
+assert set(before) - set(after) == {"default/192.0.2-1"}, "a current device's file is never removed, whatever is posted"
 assert any("Removed 1 file(s)" in m for _, m in flashes())
-log1 = subprocess.run(["git", "--git-dir", REPO, "log", "--format=%an|%s", "--", "default/10.20.0-1"], capture_output=True, text=True).stdout.splitlines()
+log1 = subprocess.run(["git", "--git-dir", REPO, "log", "--format=%an|%s", "--", "default/192.0.2-1"], capture_output=True, text=True).stdout.splitlines()
 assert len(log1) == 2 and log1[0].startswith("Oxidized Panel|Remove 1 file(s)") and "by admin" in log1[0], log1
-assert subprocess.run(["git", "--git-dir", REPO, "show", "HEAD~1:default/10.20.0-1"], capture_output=True, text=True).stdout == "old name of 10.20.0.1\n", "history kept"
+assert subprocess.run(["git", "--git-dir", REPO, "show", "HEAD~1:default/192.0.2-1"], capture_output=True, text=True).stdout == "old name of 192.0.2.1\n", "history kept"
 assert "Files with no current device (1)" in get("/changes")
 assert any("removed files with no current device" in l for l in open(S + "/data/audit.log"))
 print("12 left-over files ok")
@@ -890,14 +890,14 @@ for bad in ("..", ".", "-x", "../etc", "a/b", ".hidden"):
     post("/extra-devices/save", {"hostname": bad, "model": "routeros"}); assert any(k == "error" for k, _ in flashes()), bad
     post("/extra-devices/save", {"hostname": "okname", "model": "routeros", "group": bad}); assert any(k == "error" for k, _ in flashes()), bad
 assert "okname" not in [e["hostname"] for e in core.load_state()["extra_devices"]]
-post("/node-settings/10.20.0.1", {"group": "../../tmp"}); assert any("A group can" in m for k, m in flashes() if k == "error")
-post("/devices/settings", {"names": ["10.20.0.1"], "changed": ["group"], "group": ".."}); assert any("A group can" in m for k, m in flashes() if k == "error")
-core.update_state(lambda s: s["overrides"].setdefault("10.20.0.1", {}).update({"group": "../../evil"}))   # e.g. an older install
+post("/node-settings/192.0.2.1", {"group": "../../tmp"}); assert any("A group can" in m for k, m in flashes() if k == "error")
+post("/devices/settings", {"names": ["192.0.2.1"], "changed": ["group"], "group": ".."}); assert any("A group can" in m for k, m in flashes() if k == "error")
+core.update_state(lambda s: s["overrides"].setdefault("192.0.2.1", {}).update({"group": "../../evil"}))   # e.g. an older install
 core.update_state(lambda s: s["extra_devices"].append({"hostname": "..", "model": "routeros"}))
 rows = core.compute_nodes(core.load_state(), core.load_config()[0])
 assert all(".." not in r["node"]["group"].split("/") and "/" not in r["node"]["group"] for r in rows), [r["node"]["group"] for r in rows]
 dd = [r for r in rows if r["node"].get("_key") == ".."]; assert dd and dd[0]["excluded"], "a device whose name can't be a file is left out"
-core.update_state(lambda s: (s["overrides"]["10.20.0.1"].pop("group"), s["extra_devices"].remove({"hostname": "..", "model": "routeros"})))
+core.update_state(lambda s: (s["overrides"]["192.0.2.1"].pop("group"), s["extra_devices"].remove({"hostname": "..", "model": "routeros"})))
 k = "k"; base = "---\npassword: s3cret-value\ninterval: 60\nx: &a anchored-secret\nmodels:\n  m: {password: *a}\n"
 m, n = rawmask.mask(base, k); assert n == 2 and "s3cret" not in m and "anchored-secret" not in m and rawmask.unmask(m, base, k) == base
 ph = re.search(r'password: ("<hidden:[0-9a-f]+>")', m).group(1)
