@@ -70,6 +70,9 @@ DEFAULT_STATE = {
     "push_creds": {"default": {}, "models": {}, "groups": {}},   # write-capable account for command runs
     "presets": {},               # name -> {"command": ..., "mode": "script"|"lines", "description": ...,
                                  #   "schedule": {...} (optional, see schedules.py)}
+    "binary": {"schedule": None,  # scheduled RouterOS binary backups (schedules.run_binary_due), kept outside git
+               "keep": 7,         #   newest files kept per device
+               "password": ""},   #   encrypts them (RouterOS asks for it on load); stored like the account passwords
     "edgeos_wide": True,         # model/edgeos.rb patch: wide terminal so long prompts don't cut backups short
     "stale_hours": 48,           # warn when a device has had no good backup for this long (0 = off), health.py
     "checks": [],                # config checks: [{"id","name","kind": present|absent,"pattern","regex","models",

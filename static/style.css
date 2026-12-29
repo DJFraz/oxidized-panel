@@ -491,3 +491,6 @@ ul.tight { margin: 6px 0 0; padding-left: 18px; }
   .phone-sort button { white-space: nowrap; }
 }
 #edtitle:focus, #bintitle:focus { outline: none; }
+table.kept-bin ul.tight a { overflow-wrap: anywhere; }
+@media (max-width: 700px) { table.kept-bin td, table.kept-bin th { font-size: 13px; } }
+form.sched-form { margin-top: 22px; }

@@ -50,6 +50,7 @@ document.addEventListener('keydown', function (e) {
     <a href="{{ url_for('dashboard') }}" class="{{ 'on' if ep in ('dashboard','node','node_version','node_diff') }}">Devices</a>
     <a href="{{ url_for('changes') }}" class="{{ 'on' if ep == 'changes' }}">Changes</a>
     <a href="{{ url_for('health_page') }}" class="{{ 'on' if ep == 'health_page' }}">Backup health</a>
+    {% if can('admin') %}<a href="{{ url_for('binary_page') }}" class="{{ 'on' if ep == 'binary_page' }}">Binary backups</a>{% endif %}
     <a href="{{ url_for('search') }}" class="{{ 'on' if ep == 'search' }}">Search</a>
     <a href="{{ url_for('compare') }}" class="{{ 'on' if ep == 'compare' }}">Compare</a>
     <a href="{{ url_for('inventory') }}" class="{{ 'on' if ep == 'inventory' }}">Inventory</a>

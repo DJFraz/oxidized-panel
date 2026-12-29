@@ -441,7 +441,7 @@ for _ in range(100):
     time.sleep(0.1)
 assert set(j["results"]) == {"core-1", "core-2"} and all(x["status"] == "ok" for x in j["results"].values()), j["results"]
 assert j["binary"]["encrypted"] and "pw-123" not in json.dumps(j), "the password is never stored"
-d = S + "/data/binary-backups/" + jid; assert sorted(os.listdir(d)) == sorted(j["binary"]["files"].values())
+d = S + "/data/binary-backups/" + jid; assert sorted(jid + "/" + f for f in os.listdir(d)) == sorted(j["binary"]["files"].values())
 assert oct(os.stat(d).st_mode & 0o777) == "0o700" and all(oct(os.stat(d + "/" + f).st_mode & 0o777) == "0o600" for f in os.listdir(d))
 h = get(f"/jobs/{jid}"); assert "Download all (2, .zip)" in h and "Encrypted with the password" in h and ">Stop<" not in h
 import zipfile, io as _io
@@ -457,6 +457,73 @@ r = c.get(f"/jobs/{jid}/binary"); assert r.status_code == 302 and "deleted a day
 r = c.post("/binary-backups", data={"csrf": csrf(get("/")), "names": ["olt-1"]})
 assert "None of the selected devices" in get("/")
 assert "binary backup downloaded" in open(S + "/data/audit.log").read()
+
+# ---------- 8b. scheduled binary backups, kept per device outside git
+import schedules
+h = get("/binary"); assert "Not scheduled." in h and "None yet." in h and 'href="/binary"' in h
+assert c2.get("/binary").status_code in (302, 403), "admins only"
+form = {"csrf": csrf(h), "sched_every": "daily", "sched_time": "02:00", "sched_tags": "core", "sched_models": "routeros",
+        "sched_threads": "3", "sched_timeout": "60", "sched_alert": "1", "keep": "2"}
+c.post("/binary", data=form); assert "Set a password" in get("/binary") and core.load_state()["binary"]["schedule"] is None
+c.post("/binary", data=dict(form, enc_password="k-1", enc_password2="k-2")); assert "match" in get("/binary")
+c.post("/binary", data=dict(form, enc_password="Bin-Pass-1", enc_password2="Bin-Pass-1"))
+b = core.load_state()["binary"]; assert b["schedule"]["every"] == "daily" and b["keep"] == 2 and b["password"] == "Bin-Pass-1"
+h = get("/binary"); assert "Bin-Pass-1" not in h and "daily at 02:00" in h and "2 RouterOS devices match" in h, h[h.find("<dl"):h.find("</dl>")]
+# blank password keeps the stored one
+c.post("/binary", data=dict(form, keep="3")); assert core.load_state()["binary"]["password"] == "Bin-Pass-1"
+# not due right after saving; due the next day at 02:00
+nodes = core.ox_nodes_raw()
+created = core.load_state()["binary"]["schedule"]["created"]
+assert schedules.run_binary_due(nodes, lambda *a: None, now=created + 60) is None
+nxt = schedules.next_due(core.load_state()["binary"]["schedule"], created)
+alerts = []
+jids = []
+for i in range(4):          # four runs, keep 3: the oldest is deleted
+    jid = schedules.run_binary(lambda text, jid=None: alerts.append(text), nodes, now=nxt + i)
+    for _ in range(100):
+        j = runner.load_job(jid)
+        if j["status"] == "done": break
+        time.sleep(0.1)
+    assert all(x["status"] == "ok" for x in j["results"].values()), j["results"]
+    jids.append(jid); time.sleep(1.05)        # file names carry the second
+assert set(j["results"]) == {"core-1", "core-2"} and j["binary"]["kept"]
+kept = runner.kept_backups("core-1"); assert len(kept) == 3, kept
+assert open(runner.kept_dir("core-1") + "/" + kept[0]["file"], "rb").read() == b'BINARY-BACKUP password="Bin-Pass-1"'
+assert "Keeping the newest 3; 1 older deleted." in j["results"]["core-1"]["output"]
+assert oct(os.stat(runner.KEPT_DIR).st_mode & 0o777) == "0o700"
+assert core.load_state()["binary"]["schedule"]["last_job"] == jids[-1]
+# due logic: already run for this due time
+assert schedules.run_binary_due(nodes, lambda *a: None, now=nxt + 120) is None
+assert runner.clean_binary_backups(now=time.time() + 10 * 86400) >= 0 and len(runner.kept_backups("core-1")) == 3, \
+    "the daily cleanup leaves kept files alone"
+h = get("/binary"); assert "core-1" in h and kept[0]["file"] in h and "/binary/core-1/" in h
+r = c.get(f"/binary/core-1/{kept[0]['file']}"); assert r.data.startswith(b"BINARY-BACKUP") and r.status_code == 200
+for bad in ("/binary/core-1/..%2F..%2Fpanel.json", "/binary/..%2F/x.backup", "/binary/core-1/.backup",
+            "/binary/core-1/nothere.backup", "/binary/core-1/x.txt"):
+    r = c.get(bad); assert r.status_code in (404, 308) and b"BINARY" not in r.data and b"secret_key" not in r.data, bad
+assert c2.get(f"/binary/core-1/{kept[0]['file']}").status_code in (302, 403)
+h = get(f"/jobs/{jids[-1]}"); assert "Download all (2, .zip)" in h and "Kept on the" in h
+z = zipfile.ZipFile(_io.BytesIO(c.get(f"/jobs/{jids[-1]}/binary").data)); assert len(z.namelist()) == 2
+assert kept[0]["file"] in get("/node/core/core-1"), "the device page lists kept files"
+# Run now; an error alerts
+core.update_state(lambda st: st["overrides"].__setitem__("core-2", {"ssh_port": "1"}))
+r = c.post("/binary", data={"csrf": csrf(get("/binary")), "action": "run_now"}); jid = r.headers["Location"].rsplit("/", 1)[1]
+for _ in range(200):
+    j = runner.load_job(jid)
+    if j["status"] == "done": break
+    time.sleep(0.1)
+assert j["results"]["core-2"]["status"] == "error" and j["results"]["core-1"]["status"] == "ok"
+schedules.run_binary(lambda text, jid=None: alerts.append(text), nodes, now=nxt + 9)
+for _ in range(200):
+    if alerts: break
+    time.sleep(0.1)
+assert alerts and "1 of 2 device(s) failed: core-2" in alerts[0], alerts
+core.update_state(lambda st: st["overrides"].__setitem__("core-2", {"ssh_port": str(SSHP)}))
+# turning it off keeps the files
+c.post("/binary", data={"csrf": csrf(get("/binary")), "sched_every": "off", "keep": "3"})
+assert core.load_state()["binary"]["schedule"] is None and len(runner.kept_backups("core-1")) == 3
+assert "binary backup schedule saved" in open(S + "/data/audit.log").read()
+assert "Bin-Pass-1" not in open(S + "/data/audit.log").read()
 
 # ---------- 9. notification settings keep the new events
 post("/notifications", {"action": "save", "ev_fail": "1", "ev_stale": "1", "email_port": "587"})

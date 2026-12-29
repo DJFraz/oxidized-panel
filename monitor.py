@@ -368,7 +368,9 @@ def _run_schedules():
                 m["log"].append({"at": _now(), "events": [text], "error": str(e)})
                 m["last_error"] = f"Sending the notification failed: {e}"
             save_mon(m)
-    return schedules.run_due(nodes, alert)
+    started = schedules.run_due(nodes, alert)
+    jid = schedules.run_binary_due(nodes, alert)
+    return started + ([jid] if jid else [])
 
 
 def start_background():

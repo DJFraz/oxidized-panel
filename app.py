@@ -766,6 +766,7 @@ def node(full):
     failed_checks = [r for r in st["checks"] if r["id"] in checks["devices"].get(name, [])]
     return render_template("node.html", full=full, n=n, name=name, versions=versions, current=current,
                            push_user=push_user, login_user=login_user, restore_actions=runner.RESTORE_ACTIONS, restore_file=runner.RESTORE_FILE,
+                           kept_bin=runner.kept_backups(name) if can("admin") else [], kept_dir=runner.safe_file_name(name),
                            failed_checks=failed_checks, secrets_hidden=bool((cfg or {}).get("vars", {})
                                                                             .get("remove_secret")),
                            kind=kind, file=f"{name}-{versions[0]['short']}{ext}" if versions else f"{name}{ext}",
@@ -990,6 +991,94 @@ def binary_backups():
     return redirect(url_for("job", jid=jid))
 
 
+SCHED_TIMING = ("every", "times", "days", "hours", "minute", "mday")
+
+
+@app.route("/binary", methods=["GET", "POST"])
+@require("admin")
+def binary_page():
+    """Scheduled RouterOS binary backups, kept per device outside git."""
+    st = core.load_state()
+    b = st["binary"]
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "run_now":
+            if not b.get("schedule"):
+                flash("Save a schedule first: Run now uses its devices, password and how many to keep.", "error")
+                return redirect(url_for("binary_page"))
+            jid = schedules.run_binary(lambda text, jid=None: None, nodes_or_flash(), who=session["user"])
+            if not jid:
+                flash("The schedule's tags, groups, models and names match no RouterOS device.", "error")
+                return redirect(url_for("binary_page"))
+            return redirect(url_for("job", jid=jid))
+        try:
+            sched = schedules.validate(request.form.get, request.form.getlist)
+            keep = int_field("keep", 7, *runner.KEEP_RANGE)
+            pw = request.form.get("enc_password", "")
+            if pw != request.form.get("enc_password2", ""):
+                raise ValueError("The two passwords don't match.")
+            if pw and (not runner.BACKUP_PW_RE.match(pw) or any(c in pw for c in "\"\\$")):
+                raise ValueError("The password can have letters, digits and symbols except \" \\ and $, no spaces, "
+                                 "up to 64.")
+            if sched and not (pw or b.get("password")):
+                raise ValueError("Set a password: kept files are always encrypted, as they hold the routers' users "
+                                 "and keys.")
+        except ValueError as e:
+            flash(str(e) + " Nothing was saved.", "error")
+            return redirect(url_for("binary_page"))
+        if sched:
+            old = schedules.normalize(b.get("schedule")) or {}
+            if not old or {k: old.get(k) for k in SCHED_TIMING} != {k: sched[k] for k in SCHED_TIMING}:
+                old = {"last_job": old.get("last_job")}        # new timing: wait for its next due time
+            sched.update(last_run=old.get("last_run"), last_job=old.get("last_job"),
+                         created=old.get("created") or int(time.time()))
+
+        def upd(s):
+            s["binary"]["schedule"] = sched
+            s["binary"]["keep"] = keep
+            if pw:
+                s["binary"]["password"] = pw
+        core.update_state(upd)
+        log("binary backup schedule saved", (f"runs {schedules.describe(sched)}, keeps {keep}" if sched else "off")
+            + ("; password changed" if pw else ""))
+        flash(("Saved. Binary backups run " + schedules.describe(sched) + f", keeping the newest {keep} of each "
+               "device.") if sched else "Saved. Scheduled binary backups are off; files already kept stay.", "ok")
+        return redirect(url_for("binary_page"))
+    nodes = nodes_or_flash()
+    sc = schedules.normalize(b.get("schedule"))
+    nd = schedules.next_due(sc) if sc else 0
+    full = {runner.safe_file_name(n["name"]): n for n in nodes}
+    kept = []
+    for d, (count, newest, size) in sorted(runner.kept_summary().items()):
+        n = full.get(d)
+        kept.append({"dir": d, "name": n["name"] if n else d, "full": n["_full"] if n else None, "count": count,
+                     "newest": datetime.datetime.fromtimestamp(newest).strftime("%Y-%m-%d %H:%M"),
+                     "size": size, "files": runner.kept_backups(n["name"] if n else d)})
+    return render_template("binary.html", sc=sc, keep=b.get("keep", 7), has_pw=bool(b.get("password")),
+                           desc=schedules.describe(sc) if sc else "",
+                           next=datetime.datetime.fromtimestamp(nd).strftime("%a %Y-%m-%d %H:%M") if nd else "",
+                           count=len(schedules.binary_targets(sc, nodes, core.tags_by_name())) if sc else 0,
+                           last_job=(sc or {}).get("last_job"), kept=kept, days=schedules.DAYS,
+                           every=schedules.EVERY, hour_steps=schedules.HOUR_STEPS, keep_range=runner.KEEP_RANGE,
+                           fmt_ts=lambda x: datetime.datetime.fromtimestamp(x).strftime("%Y-%m-%d %H:%M"))
+
+
+@app.get("/binary/<dname>/<fname>")
+@require("admin")
+def binary_file(dname, fname):
+    """Download one kept .backup file."""
+    if runner.safe_file_name(dname) != dname or not re.fullmatch(r"[A-Za-z0-9._-]+\.backup", fname) \
+            or fname.startswith("."):
+        abort(404)
+    path = os.path.join(runner.kept_dir(dname), fname)
+    if not os.path.isfile(path):
+        abort(404)
+    log("binary backup downloaded", f"{fname} (kept)")
+    with open(path, "rb") as f:
+        return Response(f.read(), mimetype="application/octet-stream",
+                        headers={"Content-Disposition": download_header(fname)})
+
+
 @app.get("/jobs/<jid>/binary")
 @require("admin")
 def job_binary(jid):
@@ -1000,8 +1089,10 @@ def job_binary(jid):
         d = runner.bin_dir(jid)
     except (ValueError, FileNotFoundError):
         abort(404)
-    files = (j.get("binary") or {}).get("files") or {}
-    files = {k: v for k, v in files.items() if os.path.exists(os.path.join(d, v))}
+    files = {k: (v if "/" in v else os.path.join(jid, v)) for k, v in ((j.get("binary") or {}).get("files") or {}).items()}
+    files = {k: os.path.join(runner.BIN_DIR, v) for k, v in files.items()}
+    files = {k: v for k, v in files.items() if os.path.isfile(v) and
+             os.path.realpath(v).startswith(os.path.realpath(runner.BIN_DIR) + os.sep)}
     if not files:
         flash("These backup files are gone: they're deleted a day after the job.", "error")
         return redirect(url_for("job", jid=jid))
@@ -1010,13 +1101,13 @@ def job_binary(jid):
         if want not in files:
             abort(404)
         log("binary backup downloaded", f"{want} from job {jid}")
-        with open(os.path.join(d, files[want]), "rb") as f:
+        with open(files[want], "rb") as f:
             return Response(f.read(), mimetype="application/octet-stream",
-                            headers={"Content-Disposition": download_header(files[want])})
+                            headers={"Content-Disposition": download_header(os.path.basename(files[want]))})
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for fname in files.values():
-            z.write(os.path.join(d, fname), fname)
+        for path in files.values():
+            z.write(path, os.path.basename(path))
     log("binary backups downloaded", f"job {jid}: {len(files)} file(s)")
     return Response(buf.getvalue(), mimetype="application/zip",
                     headers={"Content-Disposition": download_header(f"binary-backups-{jid}.zip")})
@@ -1406,8 +1497,9 @@ def job(jid):
     bin_left = None
     if j.get("binary"):
         try:
-            d = runner.bin_dir(j["id"])
-            bin_left = [k for k, v in j["binary"]["files"].items() if os.path.exists(os.path.join(d, v))]
+            runner.bin_dir(j["id"])
+            bin_left = [k for k, v in j["binary"]["files"].items()
+                        if os.path.exists(os.path.join(runner.BIN_DIR, v if "/" in v else os.path.join(j["id"], v)))]
         except ValueError:
             bin_left = []
     return render_template("job.html", j=j, counts=runner.summarize(j), view=view, groups=groups, bin_left=bin_left)

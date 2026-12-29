@@ -6,6 +6,9 @@
   the spot with the command account and deleted from the router afterwards; selecting devices on the Devices
   page makes them as a job, downloaded as one zip. Optional password to encrypt them. Admins only. The files never
   go into git, and a job's files are deleted from the panel a day later.
+- Scheduled binary backups (Binary backups page): the same schedule choices as presets, on the RouterOS devices
+  with given tags, groups, models or names; the newest few files of each device are kept (encrypted, password
+  required), listed on the page and the device's page, with a notification when one fails. Run now button.
 - Editing several devices at once no longer opens the tag suggestions by itself.
 - README: screenshots of Backup health, the Restore window, a scheduled preset and the phone layout.
 - Devices on a phone: a Sort by control (name, group, tags, model, status, last run, time taken), remembered like

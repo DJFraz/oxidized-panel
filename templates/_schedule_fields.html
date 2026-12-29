@@ -1,0 +1,43 @@
+{# Schedule fields (schedules.validate reads them). Set before including: sc (the schedule or {}), off_label,
+   scope_help, alert_label, sched_note, default_threads, default_timeout. #}
+    <div class="form-grid">
+      <label>Run <select name="sched_every" id="sched-every" onchange="schedShow()">
+        <option value="off">{{ off_label }}</option>
+        {% for k, label in every.items() %}<option value="{{ k }}" {{ 'selected' if sc.every == k }}>{{ label }}</option>{% endfor %}
+      </select></label>
+    </div>
+    <div id="sched-more" {{ 'hidden' if not sc.every }}>
+      <div class="form-grid">
+        <label data-for="hourly">Every <select name="sched_hours">{% for h in hour_steps %}<option value="{{ h }}" {{ 'selected' if sc.hours == h }}>{{ h }} hour{{ 's' if h > 1 }}</option>{% endfor %}</select></label>
+        <label data-for="hourly">At minute <input name="sched_minute" value="{{ sc.minute or 0 }}" inputmode="numeric" placeholder="0"></label>
+        <label data-for="daily weekly monthly">At (HH:MM) <input name="sched_time" value="{{ (sc.times or ['03:00'])|join(', ') }}" placeholder="03:00, 15:00" inputmode="numeric"></label>
+        <label data-for="monthly">Day of the month <select name="sched_mday">
+          {% for d in range(1, 29) %}<option value="{{ d }}" {{ 'selected' if sc.mday == d }}>{{ d }}</option>{% endfor %}
+          <option value="0" {{ 'selected' if sc.mday == 0 }}>Last day</option></select></label>
+        <label>Devices at a time <input name="sched_threads" value="{{ sc.threads or default_threads }}" inputmode="numeric"></label>
+        <label>Timeout per device (s) <input name="sched_timeout" value="{{ sc.timeout or default_timeout }}" inputmode="numeric"></label>
+      </div>
+      <p class="muted help" data-for="hourly">Counted from midnight: every 6 hours at minute 15 runs at 00:15, 06:15, 12:15 and 18:15.</p>
+      <p class="muted help" data-for="daily weekly monthly">One time, or several separated by commas (24-hour, the panel's time zone).</p>
+      <div class="row day-picks" data-for="weekly">
+        {% for d in days %}<label class="check"><input type="checkbox" name="sched_days" value="{{ loop.index0 }}" {{ 'checked' if loop.index0 in (sc.days or []) }}> {{ d[:3] }}</label>{% endfor %}
+      </div>
+      <p class="muted help">{{ scope_help }}</p>
+      <div class="form-grid">
+        <label>Tags <input name="sched_tags" value="{{ (sc.tags or [])|join(', ') }}" autocomplete="off"></label>
+        <label>Groups <input name="sched_groups" value="{{ (sc.groups or [])|join(', ') }}" autocomplete="off"></label>
+        <label>Models <input name="sched_models" value="{{ (sc.models or [])|join(', ') }}" placeholder="e.g. routeros" autocomplete="off"></label>
+        <label>Device names <input name="sched_names" value="{{ (sc.names or [])|join(', ') }}" autocomplete="off"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="sched_alert" value="1" {{ 'checked' if sc.alert is not defined or sc.alert }}>
+        {{ alert_label }}</label>
+      {% if sched_note %}<p class="muted help">{{ sched_note }}</p>{% endif %}
+    </div>
+<script>
+function schedShow() {
+  const v = document.getElementById('sched-every'); if (!v) return;
+  document.getElementById('sched-more').hidden = v.value === 'off';
+  document.querySelectorAll('#sched-more [data-for]').forEach(el => { el.hidden = !el.dataset.for.split(' ').includes(v.value); });
+}
+schedShow();
+</script>

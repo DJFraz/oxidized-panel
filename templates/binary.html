@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Binary backups · Oxidized Panel{% endblock %}
+{% block body %}
+<h1>Binary backups</h1>
+<p class="muted">MikroTik RouterOS <code>.backup</code> files, made on a schedule with the command account and kept
+  on the panel, outside git. Unlike the text configs they hold users, passwords, certificates and keys, and they
+  load back onto the same router with <code>/system backup load</code>. To make one now, use Binary backup on a
+  device's page, or select devices on the Devices page.</p>
+
+<div class="card">
+  <div class="page-head">
+    <h2>Schedule</h2>
+    {% if sc %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button name="action" value="run_now" title="Run the schedule's backups now">Run now</button></form>{% endif %}
+  </div>
+  {% if sc %}
+  <dl class="facts">
+    <dt>Runs</dt><dd>{{ desc }}</dd>
+    <dt>Devices</dt><dd>{{ count }} RouterOS device{{ 's' if count != 1 }} match now</dd>
+    <dt>Next run</dt><dd>{{ next or '—' }}</dd>
+    {% if last_job %}<dt>Last run</dt><dd><a href="{{ url_for('job', jid=last_job) }}">{{ last_job }}</a></dd>{% endif %}
+  </dl>
+  {% else %}
+  <p class="muted">Not scheduled.</p>
+  {% endif %}
+
+  <form method="post" class="sched-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h4 class="form-section">{{ 'Change the schedule' if sc else 'Set up a schedule' }}</h4>
+    {% with off_label="Off",
+            scope_help="Backs up every RouterOS device that has any of these tags, groups, models or names when it runs. Separate several with commas; models other than routeros are skipped.",
+            alert_label="Send a notification when a device's backup fails (Notifications page)",
+            sched_note="", default_threads=3, default_timeout=60 %}{% include "_schedule_fields.html" %}{% endwith %}
+    <h4 class="form-section">Keeping and encryption</h4>
+    <div class="form-grid">
+      <label>Keep per device <input name="keep" value="{{ keep }}" inputmode="numeric"></label>
+      <label>Password {{ '(set; blank keeps it)' if has_pw else '' }} <input type="password" name="enc_password" autocomplete="new-password" maxlength="64"></label>
+      <label>Password again <input type="password" name="enc_password2" autocomplete="new-password" maxlength="64"></label>
+    </div>
+    <p class="muted help">The newest {{ keep_range[0] }} to {{ keep_range[1] }} files of each device are kept; older
+      ones are deleted after each run. Kept files are always encrypted with this password, and RouterOS asks for it
+      when loading one. The panel stores it like the account passwords on Credentials. Keep a copy somewhere else:
+      without it the files can't be loaded.</p>
+    <div class="form-actions"><button class="primary">Save</button></div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Kept files</h2>
+  {% if kept %}
+  <p class="muted">Each device's files, newest first. Stored in <code>panel-data/binary-backups/devices/</code>, so
+    a backup of the panel's data folder includes them.</p>
+  <div class="scrollbox">
+  <table class="kept-bin">
+    <thead><tr><th>Device</th><th>Files</th><th>Newest</th><th>Size</th></tr></thead>
+    <tbody>
+    {% for k in kept %}
+    <tr><td>{% if k.full %}<a href="{{ url_for('node', full=k.full) }}">{{ k.name }}</a>{% else %}{{ k.name }} <span class="muted">(no longer listed)</span>{% endif %}</td>
+        <td><details><summary>{{ k.count }} file{{ 's' if k.count != 1 }}</summary><ul class="tight">
+          {% for f in k.files %}<li><a href="{{ url_for('binary_file', dname=k.dir, fname=f.file) }}" title="{{ f.file }}">{{ fmt_ts(f.at) }}</a>
+            <span class="muted">{{ (f.size / 1024)|round(1) }} KB</span></li>{% endfor %}</ul></details></td>
+        <td>{{ k.newest }}</td><td>{{ (k.size / 1024)|round|int }} KB</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="muted">None yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

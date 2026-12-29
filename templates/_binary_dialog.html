@@ -16,6 +16,8 @@
       </div>
       <p class="muted help">With a password the file is encrypted and RouterOS asks for it when loading. Without one,
         anyone with the file can read the passwords in it. The panel doesn't keep the password.</p>
+      {% if kept_bin %}<p class="muted help">Kept by the <a href="{{ url_for('binary_page') }}">schedule</a>:
+        {% for f in kept_bin[:5] %}<a href="{{ url_for('binary_file', dname=kept_dir, fname=f.file) }}">{{ f.file }}</a>{{ ', ' if not loop.last }}{% endfor %}{{ ' …' if kept_bin|length > 5 }}</p>{% endif %}
       <p class="muted help" id="binhow">The panel saves the backup on the router, downloads it over SSH and deletes it
         from the router.</p>
     </div>

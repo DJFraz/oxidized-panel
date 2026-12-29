@@ -192,6 +192,65 @@ def targets(s, nodes, tags):
     return out
 
 
+def _due_now(s, now):
+    """The due time to run now, or 0 (already run, too late, or saved after it)."""
+    due = last_due(s, now)
+    if not due or (s.get("last_run") or 0) >= due or now - due > LATE_LIMIT:
+        return 0
+    if not s.get("last_run") and s.get("created", now) > due:
+        return 0
+    return due
+
+
+def binary_targets(s, nodes, tags):
+    """The schedule's devices that are RouterOS (binary backups are RouterOS only)."""
+    return [t for t in targets(s, nodes, tags) if (t.get("model") or "").lower() == "routeros"]
+
+
+def run_binary(alert, nodes, now=None, who="schedule"):
+    """Start the binary backup job for the schedule's devices now. Returns the job id, or None with no devices."""
+    import runner
+    now = now or time.time()
+    st = core.load_state()
+    b = st["binary"]
+    s = normalize(b.get("schedule"))
+    tg = binary_targets(s, nodes, core.tags_by_name())
+
+    def mark(st2, jid=None):
+        if st2["binary"].get("schedule"):
+            st2["binary"]["schedule"].update(last_run=int(now), last_job=jid)
+    if not tg:
+        core.update_state(mark)
+        if s.get("alert", True):
+            alert("Scheduled binary backups found no RouterOS devices. Check the tags, groups, models and names on "
+                  "the Binary backups page.", None)
+        return None
+    cfg, _err = core.load_config()
+    acc = {t["name"]: core.resolve_access(cfg, st, t["name"], t.get("model"), t.get("group"), "push") for t in tg}
+
+    def done(job):
+        bad = [n for n, r in job["results"].items() if r["status"] in ("error", "warning")]
+        if bad and s.get("alert", True):
+            alert(f"Binary backups ({job['id']}): {len(bad)} of {len(job['results'])} device(s) failed: "
+                  + ", ".join(sorted(bad)[:15]) + (" …" if len(bad) > 15 else ""), job["id"])
+    jid = runner.start_binary_job(who, tg, acc, b.get("password") or None, threads=s.get("threads", 3),
+                                  timeout=s.get("timeout", 60), keep=int(b.get("keep") or 7),
+                                  name=f"Binary backups (scheduled, {len(tg)} device{'s' if len(tg) != 1 else ''})",
+                                  on_done=done)
+    core.update_state(lambda st2: mark(st2, jid))
+    core.audit(who, "-", "scheduled binary backups", f"job {jid}: {len(tg)} device(s)")
+    return jid
+
+
+def run_binary_due(nodes, alert, now=None):
+    """Start the scheduled binary backups if they're due. Returns the job id or None."""
+    now = now or time.time()
+    s = normalize(core.load_state()["binary"].get("schedule"))
+    if not s or not _due_now(s, now):
+        return None
+    return run_binary(alert, nodes, now)
+
+
 def run_due(nodes, alert, now=None):
     """Start every preset whose time has come. alert(text, jid) is called (from the job's thread) for a run with
     errors, or with jid None when a preset found no devices.

@@ -384,6 +384,8 @@ def start_restore(user, target, text, action, from_line=None, delay=True, timeou
 
 BIN_DIR = os.path.join(core.DATA_DIR, "binary-backups")
 BIN_KEEP = 24 * 3600                      # a job's .backup files are deleted after a day
+KEPT_DIR = os.path.join(BIN_DIR, "devices")   # scheduled ones: devices/<device>/, the newest few kept
+KEEP_RANGE = (1, 100)
 BACKUP_PW_RE = re.compile(r"^[\x21-\x7e]{1,64}$")   # printable, no spaces or quotes problems below
 
 
@@ -453,24 +455,65 @@ def safe_file_name(name):
     return re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._") or "device"
 
 
-def start_binary_job(user, targets, accesses, enc_password=None, threads=3, timeout=60):
-    """Binary backups of several RouterOS devices as a job; files go to panel-data/binary-backups/<job id>/ and are
-    deleted after BIN_KEEP. accesses: {name: core.resolve_access(..., "push")}. Returns the job id."""
+def kept_dir(name):
+    return os.path.join(KEPT_DIR, safe_file_name(name))
+
+
+def kept_backups(name):
+    """The kept (scheduled) .backup files of a device, newest first: [{"file", "size", "at"}]."""
+    d = kept_dir(name)
+    out = []
+    for f in glob.glob(os.path.join(d, "*.backup")):
+        st = os.stat(f)
+        out.append({"file": os.path.basename(f), "size": st.st_size, "at": st.st_mtime})
+    return sorted(out, key=lambda x: (x["at"], x["file"]), reverse=True)
+
+
+def kept_summary():
+    """{device dir name: (count, newest mtime, total bytes)} for every device with kept files."""
+    out = {}
+    for d in glob.glob(os.path.join(KEPT_DIR, "*")):
+        files = glob.glob(os.path.join(d, "*.backup"))
+        if files:
+            out[os.path.basename(d)] = (len(files), max(os.path.getmtime(f) for f in files),
+                                        sum(os.path.getsize(f) for f in files))
+    return out
+
+
+def prune_kept(name, keep):
+    """Delete all but the newest `keep` kept files of a device. Returns how many were deleted."""
+    gone = 0
+    for x in kept_backups(name)[keep:]:
+        try:
+            os.remove(os.path.join(kept_dir(name), x["file"]))
+            gone += 1
+        except OSError:
+            pass
+    return gone
+
+
+def start_binary_job(user, targets, accesses, enc_password=None, threads=3, timeout=60, keep=None,
+                     name=None, on_done=None):
+    """Binary backups of several RouterOS devices as a job. accesses: {name: core.resolve_access(..., "push")}.
+    Without keep the files go to panel-data/binary-backups/<job id>/ and are deleted after BIN_KEEP; with keep
+    (scheduled runs) to devices/<device>/, where the newest `keep` of each device stay. Returns the job id."""
     jid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
-    job = {"id": jid, "name": f"Binary backups ({len(targets)} device{'s' if len(targets) != 1 else ''})",
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    job = {"id": jid, "name": name or f"Binary backups ({len(targets)} device{'s' if len(targets) != 1 else ''})",
            "user": user, "created": _now(), "finished": None, "status": "running",
            "command": "/system backup save " + ("password=*** (encrypted)" if enc_password else "dont-encrypt=yes")
                       + ", then download over SFTP and delete it from the device",
            "mode": "lines", "cred": "push", "threads": threads, "timeout": timeout, "stop_on_error": False,
            "backup_after": False, "backups": None, "binary": {"files": {}, "encrypted": bool(enc_password),
+                                                               "kept": bool(keep),
                                                                "expires": int(datetime.datetime.now().timestamp()) + BIN_KEEP},
            "results": {t["name"]: {"ip": t["ip"], "model": t.get("model"), "group": t.get("group"),
                                    "status": "pending", "output": "", "started": None, "ended": None}
                        for t in targets}}
     save_job(job)
-    d = bin_dir(jid)
-    os.makedirs(d, mode=0o700, exist_ok=True)
+    os.makedirs(BIN_DIR, mode=0o700, exist_ok=True)
+    if not keep:
+        os.makedirs(bin_dir(jid), mode=0o700, exist_ok=True)
 
     def one(t):
         name = t["name"]
@@ -491,13 +534,21 @@ def start_binary_job(user, targets, accesses, enc_password=None, threads=3, time
             data = binary_backup(t["ip"], acc["vars"].get("ssh_port", 22), acc["username"], acc["password"],
                                  enc_password, timeout)
             fname = f"{safe_file_name(name)}-{stamp}.backup"
+            d = kept_dir(name) if keep else bin_dir(jid)
+            if keep:
+                os.makedirs(KEPT_DIR, mode=0o700, exist_ok=True)
+            os.makedirs(d, mode=0o700, exist_ok=True)
             path = os.path.join(d, fname)
             with open(path, "wb") as f:
                 f.write(data)
             os.chmod(path, 0o600)
             with _lock:
-                job["binary"]["files"][name] = fname
-            update(status="ok", output=f"Saved {fname} ({len(data):,} bytes).", ended=_now())
+                job["binary"]["files"][name] = os.path.relpath(path, BIN_DIR)
+            msg = f"Saved {fname} ({len(data):,} bytes)."
+            if keep:
+                gone = prune_kept(name, keep)
+                msg += f" Keeping the newest {keep}" + (f"; {gone} older deleted." if gone else ".")
+            update(status="ok", output=msg, ended=_now())
         except Exception as e:  # noqa: BLE001 - report per device
             update(status="error", output=f"{type(e).__name__}: {e}", ended=_now())
 
@@ -510,6 +561,11 @@ def start_binary_job(user, targets, accesses, enc_password=None, threads=3, time
                 job["status"] = "done"
                 job["finished"] = _now()
                 save_job(job)
+            if on_done:
+                try:
+                    on_done(job)
+                except Exception:  # noqa: BLE001, S110 - a failed notification mustn't break the job
+                    pass
     threading.Thread(target=run, daemon=True, name=f"binary-{jid}").start()
     return jid
 
@@ -520,6 +576,8 @@ def clean_binary_backups(now=None):
     now = now or datetime.datetime.now().timestamp()
     gone = 0
     for d in glob.glob(os.path.join(BIN_DIR, "*")):
+        if os.path.basename(d) == "devices":          # kept files: pruned per device by count instead
+            continue
         if os.path.isdir(d) and now - os.path.getmtime(d) > BIN_KEEP:
             shutil.rmtree(d, ignore_errors=True)
             gone += 1
