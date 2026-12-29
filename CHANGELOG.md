@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (2026-12-29)
 
 - **Backup health.** A page listing devices with no good backup for a set time (48 hours by default), marked on
   Devices and sent as a notification.

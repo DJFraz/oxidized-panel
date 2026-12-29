@@ -227,7 +227,7 @@ before the last command: `sudo docker compose --profile https build --pull caddy
 
 Your settings, devices, users and backups are in `.env`, `docker-compose.yml`, `config/` and `panel-data/`, which
 updates never touch. To stay on a release, or go back to an older one, set `PANEL_VERSION` in `.env` to
-its number (for example `PANEL_VERSION=1.2.0`), check out its tag (`git checkout -q v1.2.0`) and run the last two
+its number (for example `PANEL_VERSION=1.3.0`), check out its tag (`git checkout -q v1.3.0`) and run the last two
 commands again.
 
 ### Building the panel yourself
@@ -378,7 +378,7 @@ paths. The panel image runs on 64-bit x86 and 64-bit ARM; 32-bit ARM NAS models 
    the stack's environment variables (it's only used on the very first start).
 
 **Updating:** open the stack, click **Update the stack** and turn on **Re-pull image**. Your settings and backups
-are in the two folders, which updates never touch. To stay on a release, add `PANEL_VERSION` (for example `1.2.0`)
+are in the two folders, which updates never touch. To stay on a release, add `PANEL_VERSION` (for example `1.3.0`)
 to the stack's environment variables.
 
 Run only one copy of the panel and Oxidized for the same devices: two would back everything up twice, and two
@@ -460,7 +460,7 @@ Caddy's ports to others (for example `"8642:443"`; port 80 isn't needed with the
 | Variable | Default | |
 |---|---|---|
 | `PANEL_ADMIN_PASSWORD` | | Creates the `admin` user on the first start |
-| `PANEL_VERSION` | `latest` | Panel image to run: `latest`, or a release such as `1.2.0` to stay on it |
+| `PANEL_VERSION` | `latest` | Panel image to run: `latest`, or a release such as `1.3.0` to stay on it |
 | `TZ` | `UTC` | Time zone the panel shows times in (e.g. `America/Los_Angeles`); set it on Oxidized too, for its logs |
 | `OXIDIZED_URL` | `http://oxidized:8888` | Oxidized's API |
 | `OXIDIZED_CONTAINER` | `oxidized` | Container name, for restart and logs |
