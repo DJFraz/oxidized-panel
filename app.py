@@ -1015,6 +1015,16 @@ def binary_page():
     b = st["binary"]
     if request.method == "POST":
         action = request.form.get("action")
+        if action in ("delete_file", "delete_device"):
+            dname, fname = request.form.get("dname", ""), request.form.get("fname") if action == "delete_file" else None
+            try:
+                n = runner.delete_kept(dname, fname)
+            except ValueError:
+                abort(400)
+            log("binary backups deleted", f"{dname}: {fname or 'all'} ({n} file{'s' if n != 1 else ''})")
+            flash(f"Deleted {n} file{'s' if n != 1 else ''}." if n else "Nothing to delete: it was already gone.",
+                  "ok")
+            return redirect(url_for("binary_page"))
         if action == "run_now":
             if not b.get("schedule"):
                 flash("Save a schedule first: Run now uses its devices, password and how many to keep.", "error")
@@ -1090,6 +1100,23 @@ def binary_file(dname, fname):
     with open(path, "rb") as f:
         return Response(f.read(), mimetype="application/octet-stream",
                         headers={"Content-Disposition": download_header(fname)})
+
+
+@app.post("/jobs/<jid>/binary/delete")
+@require("admin")
+def job_binary_delete(jid):
+    """Delete a one-off job's .backup files now instead of after a day. Kept files are deleted on Binary backups."""
+    import shutil
+    try:
+        d = runner.bin_dir(jid)
+        runner.load_job(jid)
+    except (ValueError, FileNotFoundError):
+        abort(404)
+    if os.path.isdir(d):
+        shutil.rmtree(d, ignore_errors=True)
+        log("binary backups deleted", f"job {jid}")
+        flash("The job's backup files are deleted.", "ok")
+    return redirect(url_for("job", jid=jid))
 
 
 @app.get("/jobs/<jid>/binary")

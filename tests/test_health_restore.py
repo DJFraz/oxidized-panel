@@ -558,6 +558,34 @@ for _ in range(100):
 assert j["binary"]["kept"] and all(v.startswith("devices/") for v in j["binary"]["files"].values()), j["binary"]
 assert "Kept on the" in get(f"/jobs/{jid}")
 assert "binary backup schedule saved" in open(S + "/data/audit.log").read()
+# deleting: one file, all of a device's, a one-off job's files; bad names refused; viewers can't
+h = get("/binary"); assert 'value="delete_file"' in h and 'value="delete_device"' in h
+one = runner.kept_backups("core-1")[0]["file"]
+c.post("/binary", data={"csrf": csrf(h), "action": "delete_file", "dname": "core-1", "fname": one})
+assert one not in {x["file"] for x in runner.kept_backups("core-1")} and len(runner.kept_backups("core-1")) == 2
+assert "Deleted 1 file." in get("/binary")
+for bad in ({"dname": "../data", "fname": None}, {"dname": "core-1", "fname": "../../panel.json"},
+            {"dname": "core-1", "fname": ".backup"}):
+    d = {"csrf": csrf(get("/binary")), "action": "delete_file" if bad["fname"] else "delete_device", "dname": bad["dname"]}
+    if bad["fname"]: d["fname"] = bad["fname"]
+    assert c.post("/binary", data=d).status_code == 400, bad
+assert os.path.exists(S + "/data/panel.json")
+assert c2.post("/binary", data={"csrf": csrf(c2.get("/health").get_data(as_text=True)), "action": "delete_device",
+                                "dname": "core-2"}).status_code == 403
+assert runner.kept_backups("core-2")
+c.post("/binary", data={"csrf": csrf(get("/binary")), "action": "delete_device", "dname": "core-2"})
+assert runner.kept_backups("core-2") == [] and not os.path.exists(runner.kept_dir("core-2"))
+r = c.post("/binary-backups", data={"csrf": csrf(get("/")), "names": ["core-1"]})
+jid = r.headers["Location"].rsplit("/", 1)[1]
+for _ in range(100):
+    if runner.load_job(jid)["status"] == "done": break
+    time.sleep(0.1)
+h = get(f"/jobs/{jid}"); assert "Delete now" in h
+c.post(f"/jobs/{jid}/binary/delete", data={"csrf": csrf(h)})
+assert not os.path.exists(runner.bin_dir(jid)) and "none (deleted" in get(f"/jobs/{jid}")
+assert "Delete now" not in get(f"/jobs/{jids[-1]}"), "kept jobs are deleted on the Binary backups page"
+assert c.post("/jobs/..%2F..%2Fx/binary/delete", data={"csrf": csrf(h)}).status_code in (404, 308)
+assert "binary backups deleted" in open(S + "/data/audit.log").read()
 assert "Bin-Pass-1" not in open(S + "/data/audit.log").read()
 
 # ---------- 9. notification settings keep the new events

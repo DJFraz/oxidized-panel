@@ -521,6 +521,27 @@ def store_kept(name, data, keep, stamp=None):
     return fname, prune_kept(name, keep)
 
 
+def delete_kept(dname, fname=None):
+    """Delete one kept file of a device folder, or (fname None) all of them. dname is the folder name as listed
+    (safe_file_name). Returns how many files were deleted."""
+    import shutil
+    if safe_file_name(dname) != dname or (fname is not None and (not re.fullmatch(r"[A-Za-z0-9._-]+\.backup", fname)
+                                                                 or fname.startswith("."))):
+        raise ValueError("bad file name")
+    d = os.path.join(KEPT_DIR, dname)
+    if fname is not None:
+        p = os.path.join(d, fname)
+        if not os.path.isfile(p):
+            return 0
+        os.remove(p)
+        if not os.listdir(d):
+            os.rmdir(d)
+        return 1
+    n = len(glob.glob(os.path.join(d, "*.backup")))
+    shutil.rmtree(d, ignore_errors=True)
+    return n
+
+
 def prune_kept(name, keep):
     """Delete all but the newest `keep` kept files of a device. Returns how many were deleted."""
     gone = 0

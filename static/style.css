@@ -492,5 +492,11 @@ ul.tight { margin: 6px 0 0; padding-left: 18px; }
 }
 #edtitle:focus, #bintitle:focus { outline: none; }
 table.kept-bin ul.tight a { overflow-wrap: anywhere; }
-@media (max-width: 700px) { table.kept-bin td, table.kept-bin th { font-size: 13px; } }
+table.kept-bin button { white-space: nowrap; }
+@media (max-width: 700px) {
+  table.kept-bin td, table.kept-bin th { font-size: 13px; }
+  table.kept-bin th:nth-child(3), table.kept-bin td:nth-child(3),
+  table.kept-bin th:nth-child(4), table.kept-bin td:nth-child(4) { display: none; }
+  table.kept-bin li { white-space: nowrap; }
+}
 form.sched-form { margin-top: 22px; }

@@ -49,7 +49,8 @@
   <h2>Kept files</h2>
   {% if kept %}
   <p class="muted">Each device's files, newest first. Stored in <code>panel-data/binary-backups/devices/</code>, so
-    a backup of the panel's data folder includes them.</p>
+    a backup of the panel's data folder includes them. A device's files stay when it's removed or the schedule is
+    turned off, until you delete them here.</p>
   <div class="scrollbox">
   <table class="kept-bin">
     <thead><tr><th>Device</th><th>Files</th><th>Newest</th><th>Size</th></tr></thead>
@@ -58,7 +59,14 @@
     <tr><td>{% if k.full %}<a href="{{ url_for('node', full=k.full) }}">{{ k.name }}</a>{% else %}{{ k.name }} <span class="muted">(no longer listed)</span>{% endif %}</td>
         <td><details><summary>{{ k.count }} file{{ 's' if k.count != 1 }}</summary><ul class="tight">
           {% for f in k.files %}<li><a href="{{ url_for('binary_file', dname=k.dir, fname=f.file) }}" title="{{ f.file }}">{{ fmt_ts(f.at) }}</a>
-            <span class="muted">{{ (f.size / 1024)|round(1) }} KB</span></li>{% endfor %}</ul></details></td>
+            <span class="muted">{{ (f.size / 1024)|round(1) }} KB</span>
+            <form method="post" class="inline" onsubmit="return confirm('Delete the {{ fmt_ts(f.at) }} backup of {{ k.name|e }}?')">
+              <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="dname" value="{{ k.dir }}">
+              <input type="hidden" name="fname" value="{{ f.file }}">
+              <button class="link-button danger" name="action" value="delete_file" title="Delete this file">delete</button></form></li>{% endfor %}</ul>
+          <form method="post" class="inline" onsubmit="return confirm('Delete all {{ k.count }} binary backups of {{ k.name|e }}?')">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="dname" value="{{ k.dir }}">
+            <button class="small danger" name="action" value="delete_device">Delete all {{ k.count }}</button></form></details></td>
         <td>{{ k.newest }}</td><td>{{ (k.size / 1024)|round|int }} KB</td></tr>
     {% endfor %}
     </tbody>

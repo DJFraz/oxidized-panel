@@ -11,6 +11,8 @@
   required), listed on the page and the device's page, with a notification when one fails. Run now button.
   A one-off binary backup can also keep a copy there ("Keep a copy on the panel"), encrypted with the password
   typed or the page's one.
+  Kept files can be deleted one at a time or all of a device's; a one-off job's files can be deleted right away
+  (Delete now) instead of after a day.
 - Sending a config: when RouterOS stops an import, the job says at which line and why, and for "already exists"
   (importing onto a router that still has those settings) points to the full restore or importing from the next
   line. The Restore window says when an import fits.
