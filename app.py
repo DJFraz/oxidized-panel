@@ -547,7 +547,7 @@ def dashboard():
         n_stale = 0
     names = {n["name"] for n in nodes}
     n_check = len([d for d in hstate["checks"]["devices"] if d in names])
-    return render_template("dashboard.html", nodes=nodes, n_stale=n_stale, n_check=n_check, counts=counts, tags=tags, devinfo=devinfo, problems=problems,
+    return render_template("dashboard.html", bin_has_pw=bool(core.load_state()["binary"].get("password")), nodes=nodes, n_stale=n_stale, n_check=n_check, counts=counts, tags=tags, devinfo=devinfo, problems=problems,
                            tag_items=core.tag_items() if can("admin") else [],
                            model_items=_model_items() if can("admin") else [],
                            unknown_models=[{"name": x["hostname"], "model": x["os"]} for x in core.cached_source() or []
@@ -768,6 +768,7 @@ def node(full):
                            push_user=push_user, login_user=login_user, restore_actions=runner.RESTORE_ACTIONS, restore_file=runner.RESTORE_FILE,
                            kept_bin=runner.kept_backups(name) if can("admin") else [], kept_dir=runner.safe_file_name(name),
                            job_bin=runner.job_backups(name) if can("admin") else [],
+                           bin_has_pw=bool(st["binary"].get("password")),
                            bin_keep=st["binary"].get("keep", 7), bin_sched=bool(st["binary"].get("schedule")),
                            fmt_ts=lambda x: datetime.datetime.fromtimestamp(x).strftime("%Y-%m-%d %H:%M"),
                            failed_checks=failed_checks, secrets_hidden=bool((cfg or {}).get("vars", {})
@@ -946,7 +947,8 @@ def _enc_password():
 @app.post("/node-binary/<path:full>")
 @require("admin")
 def node_binary(full):
-    """Download a RouterOS binary backup (.backup) made on the spot with the command account. Not kept anywhere."""
+    """A RouterOS binary backup (.backup) made on the spot with the command account: kept on the panel
+    (keep_copy), sent to the browser (download), or both."""
     nodes = {n["_full"]: n for n in nodes_or_flash()}
     n = nodes.get(full)
     back = redirect(url_for("node", full=full))
@@ -962,8 +964,16 @@ def node_binary(full):
     if acc["vars"].get("ssh_proxy"):
         flash("This device uses a jump host, which the panel can't use for this.", "error")
         return back
+    want_dl = bool(request.form.get("download"))
     try:
         enc, keep = _enc_password()
+    except ValueError as e:
+        flash(str(e), "error")
+        return back
+    if not keep and not want_dl:
+        flash("Tick Keep on the panel, Download it now, or both.", "error")
+        return back
+    try:
         data = runner.binary_backup(n.get("ip") or n["name"], acc["vars"].get("ssh_port", 22), acc["username"],
                                     acc["password"], enc)
     except Exception as e:  # noqa: BLE001 - shown on the page
@@ -973,6 +983,11 @@ def node_binary(full):
     if keep:
         kept, _gone = runner.store_kept(n["name"], data, keep)
         fname = kept
+    if not want_dl:
+        log("binary backup made", f"{n['name']} ({len(data)} bytes, encrypted), kept as {fname}")
+        flash(f"Binary backup saved on the panel: {fname} ({len(data) / 1024:.1f} KB, encrypted). It's listed under "
+              "Binary backups below.", "ok")
+        return redirect(url_for("node", full=full) + "#binary")
     log("binary backup downloaded", f"{n['name']} ({len(data)} bytes, {'encrypted' if enc else 'not encrypted'})"
         + (f"; copy kept as {fname}" if keep else ""))
     return Response(data, mimetype="application/octet-stream", headers={"Content-Disposition": download_header(fname)})

@@ -10,43 +10,60 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <div id="binnames"></div>
       <p>Unlike the saved text configs, a <code>.backup</code> also holds users, passwords, certificates and keys. It's for loading back onto the same router (<code>/system backup load</code>): it carries that router's MAC addresses. To move a config to other hardware, use the saved text config.</p>
+      <div class="bin-opts">
+        <label class="check"><input type="checkbox" name="keep_copy" value="1" checked onchange="binOpts()"> Keep on the panel</label>
+        <label class="check" id="bindl-row"><input type="checkbox" name="download" value="1" onchange="binOpts()"> Download it now</label>
+      </div>
+      <p class="muted help">A kept copy is listed on the device's page and the <a href="{{ url_for('binary_page') }}">Binary
+        backups</a> page, counts toward how many it keeps per device, and is always encrypted.</p>
       <div class="form-grid">
-        <label>Password (optional) <input type="password" name="enc_password" autocomplete="new-password" maxlength="64"></label>
+        <label><span id="binpwlabel">Password</span> <input type="password" name="enc_password" autocomplete="new-password" maxlength="64"></label>
         <label>Password again <input type="password" name="enc_password2" autocomplete="new-password" maxlength="64"></label>
       </div>
-      <p class="muted help">With a password the file is encrypted and RouterOS asks for it when loading. Without one,
-        anyone with the file can read the passwords in it. The panel doesn't keep the password.</p>
-      <label class="check"><input type="checkbox" name="keep_copy" value="1"> Keep a copy on the panel</label>
-      <p class="muted help">Listed on the device's page and the <a href="{{ url_for('binary_page') }}">Binary backups</a>
-        page with the scheduled ones, and counted in how many it keeps per device. A kept copy is always encrypted: with the
-        password above, or if that's blank, the Binary backups page's password.</p>
-      <p class="muted help" id="binhow">The panel saves the backup on the router, downloads it over SSH and deletes it
+      <p class="muted help" id="binpwhelp">RouterOS asks for the password when loading the file. The panel doesn't save a
+        password typed here.{% if bin_has_pw %} Left blank, the Binary backups page's password is used.{% endif %}</p>
+      <p class="muted help" id="binhow">The panel saves the backup on the router, copies it over SSH and deletes it
         from the router. Binary backups are <b>not pushed to git or GitHub</b>.</p>
     </div>
     <footer>
       <span></span>
       <div class="row">
         <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
-        <button class="primary" id="bingo">Download</button>
+        <button class="primary" id="bingo">Back up</button>
       </div>
     </footer>
   </form>
 </dialog>
 <script>
+const BIN_PAGE_PW = {{ 'true' if bin_has_pw else 'false' }};
+let binJob = false;
+function binOpts() {
+  const f = document.getElementById('binform'), keep = f.keep_copy.checked, dl = f.download.checked;
+  document.getElementById('bindl-row').hidden = binJob;     // a job's files are offered as a zip on its page
+  document.getElementById('binpwlabel').textContent =
+    keep && !BIN_PAGE_PW ? 'Password' : 'Password (optional)';
+  if (!binJob) document.getElementById('bingo').textContent = keep && dl ? 'Back up and download' : dl ? 'Download' : 'Back up';
+  else document.getElementById('bingo').textContent = 'Start';
+}
 function openBinary(names) {
   const box = document.getElementById('binnames'); box.innerHTML = '';
   for (const n of names || []) { const i = document.createElement('input'); i.type = 'hidden'; i.name = 'names'; i.value = n; box.appendChild(i); }
   if (names && names.length) {
     document.getElementById('bintitle').textContent = `Binary backups of ${names.length} device${names.length > 1 ? 's' : ''}`;
     document.getElementById('binsub').textContent = 'RouterOS .backup files, made now with the command account. Devices that aren\'t RouterOS are left out.';
-    document.getElementById('binhow').textContent = 'This runs as a job: each file is saved on its router, downloaded over SSH and deleted from the router. The job page then offers them as one .zip for a day.';
-    document.getElementById('bingo').textContent = 'Start';
+    document.getElementById('binhow').textContent = 'This runs as a job: each file is saved on its router, copied over SSH and deleted from the router. The job page offers them as one .zip (for a day if not kept). Not pushed to git or GitHub.';
+    binJob = true;
   }
+  binOpts();
   const d = document.getElementById('bindlg'); d.showModal(); document.getElementById('bintitle').focus();
   document.getElementById('binform').onsubmit = () => {
     const f = document.getElementById('binform');
     if (f.enc_password.value !== f.enc_password2.value) { alert('The two passwords don\'t match.'); return false; }
-    if (!names || !names.length) setTimeout(() => d.close(), 300);   // a single download: the page stays
+    if (!binJob && !f.keep_copy.checked && !f.download.checked) { alert('Tick Keep on the panel, Download it now, or both.'); return false; }
+    if (f.keep_copy.checked && !f.enc_password.value && !BIN_PAGE_PW) {
+      alert('A kept copy is always encrypted: type a password (or set one on the Binary backups page).'); return false;
+    }
+    if (!binJob && f.download.checked) setTimeout(() => d.close(), 300);   // a download: the page stays
     return true;
   };
 }

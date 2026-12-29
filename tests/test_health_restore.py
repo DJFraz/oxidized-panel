@@ -510,8 +510,11 @@ for bad in ("has space", 'q"uote', "a$b", "x" * 65):
 # device page: button and window for RouterOS admins only
 h = get("/node/core/core-1"); assert "openBinary()" in h and 'id="bindlg"' in h
 assert "openBinary()" not in get("/node/olt/olt-1")
-# one device: the file comes straight back, nothing kept
+# one device, download only: the file comes straight back, nothing kept
+assert 'name="keep_copy" value="1" checked' in h and 'name="download" value="1" onchange' in h, "keep is the default"
 r = c.post("/node-binary/core/core-1", data={"csrf": csrf(h), "enc_password": "", "enc_password2": ""})
+assert r.status_code == 302 and "Tick Keep on the panel, Download it now, or both" in get("/node/core/core-1")
+r = c.post("/node-binary/core/core-1", data={"csrf": csrf(h), "enc_password": "", "enc_password2": "", "download": "1"})
 assert r.status_code == 200 and r.data == b"BINARY-BACKUP dont-encrypt=yes", (r.status_code, r.data[:200])
 assert re.search(r'filename="core-1-\d{8}-\d{4}\.backup"', r.headers["Content-Disposition"])
 assert not os.path.exists(S + "/data/binary-backups") or not os.listdir(S + "/data/binary-backups")
@@ -645,15 +648,25 @@ core.update_state(lambda st: st["overrides"].__setitem__("core-2", {"ssh_port": 
 c.post("/binary", data={"csrf": csrf(get("/binary")), "sched_every": "off", "keep": "3"})
 assert core.load_state()["binary"]["schedule"] is None and len(runner.kept_backups("core-1")) == 3
 # Keep a copy: one device (download + kept, with the page's password), several devices (kept job)
-assert "Keep a copy on the panel" in get("/node/core/core-1")
+assert "Keep on the panel" in get("/node/core/core-1")
+# keep only (the default): saved on the panel with the page's password, no download, back to the device page
 before = {x["file"] for x in runner.kept_backups("core-1")}
 time.sleep(1.05)
 r = c.post("/node-binary/core/core-1", data={"csrf": csrf(get("/node/core/core-1")), "keep_copy": "1"})
+assert r.status_code == 302 and r.headers["Location"].endswith("/node/core/core-1#binary"), r.headers.get("Location")
+h = get("/node/core/core-1"); assert "Binary backup saved on the panel" in h
+now_kept = runner.kept_backups("core-1"); assert now_kept[0]["file"] not in before and now_kept[0]["file"] in h
+assert open(runner.kept_dir("core-1") + "/" + now_kept[0]["file"], "rb").read() == b'BINARY-BACKUP password="Bin-Pass-1"'
+assert "binary backup made" in open(S + "/data/audit.log").read()
+# keep and download
+before = {x["file"] for x in runner.kept_backups("core-1")}
+time.sleep(1.05)
+r = c.post("/node-binary/core/core-1", data={"csrf": csrf(get("/node/core/core-1")), "keep_copy": "1", "download": "1"})
 assert r.status_code == 200 and r.data == b'BINARY-BACKUP password="Bin-Pass-1"', r.data[:100]
 now_kept = runner.kept_backups("core-1"); assert len(now_kept) == 3 and now_kept[0]["file"] not in before
 assert now_kept[0]["file"] in r.headers["Content-Disposition"]
 time.sleep(1.05)
-r = c.post("/node-binary/core/core-1", data={"csrf": csrf(get("/node/core/core-1")), "keep_copy": "1",
+r = c.post("/node-binary/core/core-1", data={"csrf": csrf(get("/node/core/core-1")), "keep_copy": "1", "download": "1",
                                              "enc_password": "Other-9", "enc_password2": "Other-9"})
 assert r.data == b'BINARY-BACKUP password="Other-9"' and len(runner.kept_backups("core-1")) == 3
 r = c.post("/binary-backups", data={"csrf": csrf(get("/")), "names": ["core-1", "core-2"], "keep_copy": "1"})

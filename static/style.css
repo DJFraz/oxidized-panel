@@ -530,3 +530,5 @@ details.sched-card[open] > summary { margin-bottom: 12px; padding-bottom: 12px; 
 details.sched-card form.inline { margin: 0; }
 .git-note { margin: 0 0 16px; }
 details.sched-card summary button { white-space: nowrap; }
+.bin-opts { display: flex; flex-wrap: wrap; gap: 6px 24px; margin-bottom: 4px; }
+#binform .help + .form-grid { margin-top: 12px; }
