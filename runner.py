@@ -788,6 +788,31 @@ def start_binary_job(user, targets, accesses, enc_password=None, threads=3, time
     return jid
 
 
+def job_backups(name):
+    """A device's .backup files from one-off jobs that are still on the panel (deleted BIN_KEEP after the job),
+    newest first: [{"jid", "file", "size", "at", "expires", "encrypted"}]. Kept copies are in kept_backups."""
+    out = []
+    kept = os.path.realpath(KEPT_DIR) + os.sep
+    for d in glob.glob(os.path.join(BIN_DIR, "*")):
+        jid = os.path.basename(d)
+        if not os.path.isdir(d) or os.path.realpath(d) + os.sep == kept:
+            continue
+        try:
+            j = load_job(jid)
+        except (ValueError, OSError):
+            continue
+        rel = ((j.get("binary") or {}).get("files") or {}).get(name)
+        if not rel:
+            continue
+        p = os.path.realpath(os.path.join(BIN_DIR, rel if "/" in rel else os.path.join(jid, rel)))
+        if p.startswith(kept) or not p.startswith(os.path.realpath(BIN_DIR) + os.sep) or not os.path.isfile(p):
+            continue
+        at = os.path.getmtime(p)
+        out.append({"jid": jid, "file": os.path.basename(p), "size": os.path.getsize(p), "at": at,
+                    "expires": at + BIN_KEEP, "encrypted": bool(j["binary"].get("encrypted"))})
+    return sorted(out, key=lambda x: x["at"], reverse=True)
+
+
 def clean_binary_backups(now=None):
     """Delete job folders of .backup files older than BIN_KEEP. Returns how many folders were removed."""
     import shutil

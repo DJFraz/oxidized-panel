@@ -3,7 +3,8 @@
 {% block body %}
 <h1>GitHub backup</h1>
 <p class="muted">Copies the config history to a git server over SSH: GitHub, GitLab, Gitea or anything else that
-takes a deploy key.</p>
+takes a deploy key. RouterOS binary backups (<a href="{{ url_for('binary_page') }}">Binary backups</a> page) are
+not included: they stay on the panel.</p>
 
 {% if err %}<div class="flash error">{{ err }}</div>{% endif %}
 

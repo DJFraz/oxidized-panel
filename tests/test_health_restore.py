@@ -536,6 +536,11 @@ assert j["binary"]["encrypted"] and "pw-123" not in json.dumps(j), "the password
 d = S + "/data/binary-backups/" + jid; assert sorted(jid + "/" + f for f in os.listdir(d)) == sorted(j["binary"]["files"].values())
 assert oct(os.stat(d).st_mode & 0o777) == "0o700" and all(oct(os.stat(d + "/" + f).st_mode & 0o777) == "0o600" for f in os.listdir(d))
 h = get(f"/jobs/{jid}"); assert "Download all (2, .zip)" in h and "Encrypted with the password" in h and ">Stop<" not in h
+# the device's page lists the job's file too, with its download link and when it's deleted
+h = get("/node/core/core-2"); assert 'id="binary"' in h and f"/jobs/{jid}/binary?name=core-2" in h and "One-off" in h
+assert runner.job_backups("core-2")[0]["jid"] == jid and runner.job_backups("core-1")[0]["encrypted"]
+assert 'id="binary"' not in c2.get("/node/core/core-2").get_data(as_text=True), "viewers don't see them"
+assert 'id="binary"' not in get("/node/olt/olt-1"), "no section for a device that can't have any"
 import zipfile, io as _io
 r = c.get(f"/jobs/{jid}/binary"); z = zipfile.ZipFile(_io.BytesIO(r.data))
 assert len(z.namelist()) == 2 and z.read(z.namelist()[0]).startswith(b'BINARY-BACKUP password="pw-123"')
@@ -569,7 +574,10 @@ h = get("/binary"); assert "Not scheduled." in h and "None yet." in h and 'href=
 assert c2.get("/binary").status_code in (302, 403), "admins only"
 form = {"csrf": csrf(h), "sched_every": "daily", "sched_time": "02:00", "sched_tags": "core", "sched_models": "routeros",
         "sched_threads": "3", "sched_timeout": "60", "sched_alert": "1", "keep": "2"}
-c.post("/binary", data=form); assert "Set a password" in get("/binary") and core.load_state()["binary"]["schedule"] is None
+assert '<details class="card sched-card" id="schedule" >' in h, "folded by default"
+r = c.post("/binary", data=form); assert r.headers["Location"].endswith("/binary?edit=1#schedule")
+h = get("/binary?edit=1"); assert "Set a password" in h and core.load_state()["binary"]["schedule"] is None
+assert '<details class="card sched-card" id="schedule" open>' in h, "open again after an error"
 c.post("/binary", data=dict(form, enc_password="k-1", enc_password2="k-2")); assert "match" in get("/binary")
 c.post("/binary", data=dict(form, enc_password="Bin-Pass-1", enc_password2="Bin-Pass-1"))
 b = core.load_state()["binary"]; assert b["schedule"]["every"] == "daily" and b["keep"] == 2 and b["password"] == "Bin-Pass-1"
@@ -610,6 +618,15 @@ assert c2.get(f"/binary/core-1/{kept[0]['file']}").status_code in (302, 403)
 h = get(f"/jobs/{jids[-1]}"); assert "Download all (2, .zip)" in h and "Kept on the" in h
 z = zipfile.ZipFile(_io.BytesIO(c.get(f"/jobs/{jids[-1]}/binary").data)); assert len(z.namelist()) == 2
 assert kept[0]["file"] in get("/node/core/core-1"), "the device page lists kept files"
+h = get("/node/core/core-1"); assert "Delete all 3 kept" in h and 'name="next" value="/node/core/core-1"' in h
+r = c.post("/binary", data={"csrf": csrf(h), "action": "delete_file", "dname": "core-1", "fname": kept[-1]["file"],
+                            "next": "/node/core/core-1"})
+assert r.status_code == 302 and r.headers["Location"].endswith("/node/core/core-1#binary") and len(runner.kept_backups("core-1")) == 2
+for bad in ("https://evil.example/", "//evil.example/node/", "/node/..\\x"):     # never redirects off the panel
+    r = c.post("/binary", data={"csrf": csrf(h), "action": "delete_file", "dname": "core-1", "fname": "nope.backup", "next": bad})
+    assert r.headers["Location"].endswith("/binary"), (bad, r.headers["Location"])
+store_kept_again = runner.store_kept("core-1", b'BINARY-BACKUP password="Bin-Pass-1"', 3, time.strftime("%Y%m%d-%H%M%S", time.localtime(time.time() - 7200)))
+kept = runner.kept_backups("core-1"); assert len(kept) == 3
 # Run now; an error alerts
 core.update_state(lambda st: st["overrides"].__setitem__("core-2", {"ssh_port": "1"}))
 r = c.post("/binary", data={"csrf": csrf(get("/binary")), "action": "run_now"}); jid = r.headers["Location"].rsplit("/", 1)[1]

@@ -7,23 +7,21 @@
   load back onto the same router with <code>/system backup load</code>. To make one now, use Binary backup on a
   device's page, or select devices on the Devices page.</p>
 
-<div class="card">
-  <div class="page-head">
-    <h2>Schedule</h2>
-    {% if sc %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <button name="action" value="run_now" title="Run the schedule's backups now">Run now</button></form>{% endif %}
-  </div>
-  {% if sc %}
-  <dl class="facts">
-    <dt>Runs</dt><dd>{{ desc }}</dd>
-    <dt>Devices</dt><dd>{{ count }} RouterOS device{{ 's' if count != 1 }} match now</dd>
-    <dt>Next run</dt><dd>{{ next or '—' }}</dd>
-    {% if last_job %}<dt>Last run</dt><dd><a href="{{ url_for('job', jid=last_job) }}">{{ last_job }}</a></dd>{% endif %}
-  </dl>
-  {% else %}
-  <p class="muted">Not scheduled.</p>
-  {% endif %}
+<p class="card warn-card git-note"><b>Not in git or GitHub.</b> Binary backups are never committed to the config
+  history or pushed to your GitHub backup: they hold the routers' users, passwords and keys. They exist only on the
+  panel, in <code>panel-data/binary-backups/</code>. To have copies anywhere else, back up that folder yourself (or
+  download the files).</p>
 
+<details class="card sched-card" id="schedule" {{ 'open' if open_sched }}>
+  <summary>
+    <span class="sched-sum"><b>Schedule</b>
+      {% if sc %}<span>{{ desc }}</span><span class="muted">· {{ count }} RouterOS device{{ 's' if count != 1 }} match ·
+        next run {{ next or '—' }}{% if last_job %} · last run <a href="{{ url_for('job', jid=last_job) }}">{{ last_job }}</a>{% endif %}</span>
+      {% else %}<span class="muted">Not scheduled. Open to set one up.</span>{% endif %}</span>
+    {% if sc %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="small" name="action" value="run_now" title="Run the schedule's backups now">Run now</button></form>{% endif %}
+    <span class="sched-toggle muted" aria-hidden="true"></span>
+  </summary>
   <form method="post" class="sched-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <h4 class="form-section">{{ 'Change the schedule' if sc else 'Set up a schedule' }}</h4>
@@ -43,7 +41,7 @@
       without it the files can't be loaded.</p>
     <div class="form-actions"><button class="primary">Save</button></div>
   </form>
-</div>
+</details>
 
 <div class="card">
   <h2>Kept files</h2>

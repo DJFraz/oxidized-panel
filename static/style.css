@@ -513,3 +513,20 @@ form.sched-form { margin-top: 22px; }
 .pager .pg-size, .pager .pg-size select { margin: 0; }
 .pager .pg-size select { width: auto; }
 @media (max-width: 700px) { .pager .pg-info { flex-basis: 100%; } }
+
+/* Binary backups on a device's page */
+table.bin-files td.act { white-space: nowrap; }
+table.bin-files + form { display: inline-block; margin: 10px 0 6px; }
+table.bin-files td:first-child { white-space: nowrap; }
+@media (max-width: 700px) { table.bin-files th:nth-child(3), table.bin-files td:nth-child(3) { display: none; } }
+
+/* Binary backups: the schedule folds away */
+details.sched-card > summary { display: flex; align-items: center; gap: 12px; cursor: pointer; list-style: none; }
+details.sched-card > summary::-webkit-details-marker { display: none; }
+details.sched-card .sched-sum { flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+details.sched-card .sched-toggle::after { content: "Change ▾"; white-space: nowrap; }
+details.sched-card[open] .sched-toggle::after { content: "Close ▴"; }
+details.sched-card[open] > summary { margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+details.sched-card form.inline { margin: 0; }
+.git-note { margin: 0 0 16px; }
+details.sched-card summary button { white-space: nowrap; }

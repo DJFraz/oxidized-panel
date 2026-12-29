@@ -153,6 +153,51 @@
 </form>
 {% endif %}
 
+{% if can('admin') and (kept_bin or job_bin or (n and kind == 'routeros')) %}
+<h2 id="binary">Binary backups <span class="muted">({{ (kept_bin|length) + (job_bin|length) }})</span></h2>
+<div class="card">
+  {% if kept_bin or job_bin %}
+  <table class="bin-files">
+    <thead><tr><th>Made</th><th>Kind</th><th>Size</th><th></th></tr></thead>
+    <tbody>
+    {% for f in kept_bin %}
+    <tr><td><a href="{{ url_for('binary_file', dname=kept_dir, fname=f.file) }}" title="Download {{ f.file }}">{{ fmt_ts(f.at) }}</a></td>
+      <td>Kept <span class="muted">· encrypted</span></td>
+      <td>{{ (f.size / 1024)|round(1) }} KB</td>
+      <td class="act"><a href="{{ url_for('binary_file', dname=kept_dir, fname=f.file) }}">download</a> ·
+        <form method="post" action="{{ url_for('binary_page') }}" class="inline" onsubmit="return confirm('Delete the {{ fmt_ts(f.at) }} binary backup of {{ name|e }}?')">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="dname" value="{{ kept_dir }}">
+          <input type="hidden" name="fname" value="{{ f.file }}"><input type="hidden" name="next" value="{{ request.path }}">
+          <button class="link-button danger" name="action" value="delete_file">delete</button></form></td></tr>
+    {% endfor %}
+    {% for f in job_bin %}
+    <tr><td><a href="{{ url_for('job_binary', jid=f.jid, name=name) }}" title="Download {{ f.file }}">{{ fmt_ts(f.at) }}</a></td>
+      <td>One-off{% if f.encrypted %} <span class="muted">· encrypted</span>{% endif %}
+        <span class="muted">· deleted {{ fmt_ts(f.expires) }}</span></td>
+      <td>{{ (f.size / 1024)|round(1) }} KB</td>
+      <td class="act"><a href="{{ url_for('job_binary', jid=f.jid, name=name) }}">download</a> ·
+        <a href="{{ url_for('job', jid=f.jid) }}">job</a></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if kept_bin|length > 1 %}
+  <form method="post" action="{{ url_for('binary_page') }}" class="inline" onsubmit="return confirm('Delete all {{ kept_bin|length }} kept binary backups of {{ name|e }}?')">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="dname" value="{{ kept_dir }}">
+    <input type="hidden" name="next" value="{{ request.path }}">
+    <button class="small danger" name="action" value="delete_device">Delete all {{ kept_bin|length }} kept</button></form>
+  {% endif %}
+  {% else %}
+  <p class="muted">No binary backups of this device on the panel.</p>
+  {% endif %}
+  <p class="muted help"><b>Kept</b> files are the newest {{ bin_keep }} of this device, from the
+    {% if bin_sched %}schedule{% else %}schedule (off now){% endif %} on the <a href="{{ url_for('binary_page') }}">Binary
+    backups</a> page or from "Keep a copy" on a one-off backup. <b>One-off</b> files are deleted from the panel a day
+    after they're made. Make one now with Binary backup at the top of this page.</p>
+  <p class="muted help"><b>Not pushed to git or GitHub</b>: these files stay only on the panel
+    (<code>panel-data/binary-backups/</code>). Back up that folder or download the files to keep copies elsewhere.</p>
+</div>
+{% endif %}
+
 <h2>Current config</h2>
 {% if have_repo %}
 <pre class="config">{{ current }}</pre>

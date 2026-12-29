@@ -767,6 +767,9 @@ def node(full):
     return render_template("node.html", full=full, n=n, name=name, versions=versions, current=current,
                            push_user=push_user, login_user=login_user, restore_actions=runner.RESTORE_ACTIONS, restore_file=runner.RESTORE_FILE,
                            kept_bin=runner.kept_backups(name) if can("admin") else [], kept_dir=runner.safe_file_name(name),
+                           job_bin=runner.job_backups(name) if can("admin") else [],
+                           bin_keep=st["binary"].get("keep", 7), bin_sched=bool(st["binary"].get("schedule")),
+                           fmt_ts=lambda x: datetime.datetime.fromtimestamp(x).strftime("%Y-%m-%d %H:%M"),
                            failed_checks=failed_checks, secrets_hidden=bool((cfg or {}).get("vars", {})
                                                                             .get("remove_secret")),
                            kind=kind, file=f"{name}-{versions[0]['short']}{ext}" if versions else f"{name}{ext}",
@@ -1024,6 +1027,9 @@ def binary_page():
             log("binary backups deleted", f"{dname}: {fname or 'all'} ({n} file{'s' if n != 1 else ''})")
             flash(f"Deleted {n} file{'s' if n != 1 else ''}." if n else "Nothing to delete: it was already gone.",
                   "ok")
+            nxt = request.form.get("next", "")
+            if nxt.startswith("/node/") and "//" not in nxt and "\\" not in nxt:     # back to the device's page
+                return redirect(nxt + "#binary")
             return redirect(url_for("binary_page"))
         if action == "run_now":
             if not b.get("schedule"):
@@ -1048,7 +1054,7 @@ def binary_page():
                                  "and keys.")
         except ValueError as e:
             flash(str(e) + " Nothing was saved.", "error")
-            return redirect(url_for("binary_page"))
+            return redirect(url_for("binary_page", edit=1) + "#schedule")      # the schedule stays open
         if sched:
             old = schedules.normalize(b.get("schedule")) or {}
             if not old or {k: old.get(k) for k in SCHED_TIMING} != {k: sched[k] for k in SCHED_TIMING}:
@@ -1078,6 +1084,7 @@ def binary_page():
                      "newest": datetime.datetime.fromtimestamp(newest).strftime("%Y-%m-%d %H:%M"),
                      "size": size, "files": runner.kept_backups(n["name"] if n else d)})
     return render_template("binary.html", sc=sc, keep=b.get("keep", 7), has_pw=bool(b.get("password")),
+                           open_sched=request.args.get("edit") == "1",
                            desc=schedules.describe(sc) if sc else "",
                            next=datetime.datetime.fromtimestamp(nd).strftime("%a %Y-%m-%d %H:%M") if nd else "",
                            count=len(schedules.binary_targets(sc, nodes, core.tags_by_name())) if sc else 0,

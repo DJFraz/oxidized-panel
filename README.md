@@ -39,7 +39,8 @@ devices and documentation addresses.
   full reset and restore), with the command account
 * RouterOS binary backups (`.backup`, which also hold users, passwords and keys): download one from a device's
   page, make them for the selected devices as a zip, or schedule them (hourly to monthly) with the newest few of
-  each device kept, encrypted. Kept on the panel's data folder, never in git
+  each device kept, encrypted. **Not pushed to git or GitHub:** they stay only in the panel's data folder
+  (`panel-data/binary-backups/`), so back that folder up yourself if you want copies elsewhere
 * Backup health: a warning when a device has had no good backup for too long
 * Config checks: rules each device's config must (or must not) contain, by model, group or tag, with the devices
   that fail them

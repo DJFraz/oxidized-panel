@@ -30,6 +30,10 @@
   - The Binary backups page runs them on a schedule (the same choices as presets) and keeps the newest few files
     of each device, encrypted, with a notification when one fails, and a Run now button. A one-off backup can
     keep a copy there too. Kept files can be deleted one at a time or all of a device's.
+  - A device's page lists its binary backups (kept ones and one-off job files still on the panel) with download
+    and delete. The Binary backups page's schedule folds into one line until you open it.
+  - Binary backups are never pushed to git or GitHub; the Binary backups page, the device page, the backup window,
+    the GitHub page and the README say so.
 - **Run commands: a one-time account.** "Another account, just for this run" logs in with a username and
   password typed for that run, for example an admin account to change users. The password isn't saved anywhere;
   the job and audit log show the username. Admins only, confirmed like the command account.
