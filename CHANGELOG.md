@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Devices: the list is split into pages (25, 50, 100, 250 or all a page, remembered in the browser), after
+  the filter and sort. Ticking the header box selects the page, with a link to select every matching device;
+  selections on other pages are kept and counted.
 - README: which RouterOS policies each feature needs (backups, commands, sending a config, full restore, binary
   backups, user changes), checked on RouterOS 7.24. A full restore that RouterOS refuses (for example for
   permissions) is reported at once instead of waiting for the router to come back.

@@ -500,3 +500,16 @@ table.kept-bin button { white-space: nowrap; }
   table.kept-bin li { white-space: nowrap; }
 }
 form.sched-form { margin-top: 22px; }
+
+/* Devices list pages */
+.pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 10px 0; }
+.pager .pg-info { flex: 1 1 auto; color: var(--muted); }
+.pager .pg-info b { color: var(--ink); font-weight: 600; }
+.pager .pg-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.pager .pg-nav button { min-width: 2.2em; }
+.pager .pg-nav button.cur { background: var(--accent); border-color: var(--accent); color: #fff; cursor: default; }
+:root[data-theme="dark"] .pager .pg-nav button.cur { color: #1c2128; }
+.pager .pg-size { display: flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
+.pager .pg-size, .pager .pg-size select { margin: 0; }
+.pager .pg-size select { width: auto; }
+@media (max-width: 700px) { .pager .pg-info { flex-basis: 100%; } }

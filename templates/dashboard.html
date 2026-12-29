@@ -85,6 +85,8 @@
   <button type="button" id="sortdir" onclick="flipSort()" title="Reverse the order" disabled>A→Z</button>
 </div>
 
+<div class="pager" id="pagertop" hidden></div>
+
 <form method="post" action="{{ url_for('action_next') }}" id="sel">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="which" value="selected">
   <table id="nodes" class="no-wrap">
@@ -110,6 +112,7 @@
     </tbody>
   </table>
 </form>
+<div class="pager" id="pagerbot"></div>
 
 {% if can('operator') %}
 <div class="selbar" id="selbar" hidden>
@@ -181,15 +184,68 @@
 let statusFilter = '';
 function setStatus(s) { statusFilter = s; applyFilter(); }
 function filterTag(t) { document.getElementById('filter').value = 'tag:' + t; applyFilter(); }
-function applyFilter() {
+function applyFilter(keepPage) {
   const raw = document.getElementById('filter').value.toLowerCase().trim();
   const tag = raw.startsWith('tag:') ? raw.slice(4) : null, q = tag === null ? raw : '';
   for (const tr of document.querySelectorAll('#nodes tbody tr')) {
     const tags = Array.from(tr.querySelectorAll('.tag'), b => b.textContent);
     const ok = (tag === null || tags.includes(tag)) && (!q || tr.textContent.toLowerCase().includes(q))
       && (!statusFilter || tr.dataset.status === statusFilter);
-    tr.style.display = ok ? '' : 'none';
+    tr.dataset.match = ok ? '1' : '0';
   }
+  if (!keepPage) page = 1;
+  paginate();
+}
+/* Pages: the rows that pass the filter, in the current order, shown pageSize at a time (0 = all). The size is
+   remembered in this browser. Selections on other pages stay selected. */
+const PAGE_SIZES = [25, 50, 100, 250, 0];
+let page = 1, pageSize = (() => { const v = Number(localStorage.getItem('devPageSize') ?? 50);
+                                  return PAGE_SIZES.includes(v) ? v : 50; })();
+function matching() { return Array.from(document.querySelectorAll('#nodes tbody tr')).filter(tr => tr.dataset.match !== '0'); }
+function pageList(cur, last) {             // 1 … 4 5 6 … 12
+  const want = new Set([1, last, cur - 1, cur, cur + 1].filter(p => p >= 1 && p <= last));
+  const out = []; let prev = 0;
+  for (const p of [...want].sort((a, b) => a - b)) { if (p - prev > 1) out.push(null); out.push(p); prev = p; }
+  return out;
+}
+function paginate() {
+  const all = document.querySelectorAll('#nodes tbody tr'), rows = matching(), n = rows.length;
+  const size = pageSize || Math.max(n, 1), last = Math.max(1, Math.ceil(n / size));
+  page = Math.min(Math.max(1, page), last);
+  const lo = (page - 1) * size, hi = lo + size;
+  for (const tr of all) tr.style.display = 'none';
+  rows.forEach((tr, i) => { if (i >= lo && i < hi) tr.style.display = ''; });
+  const shown = rows.slice(lo, hi), boxesOn = shown.map(tr => tr.querySelector('input[type=checkbox]')).filter(Boolean);
+  const pageAll = boxesOn.length > 0 && boxesOn.every(b => b.checked);
+  const sa = document.getElementById('selall'); if (sa) sa.checked = pageAll;
+  const allSel = rows.every(tr => { const b = tr.querySelector('input[type=checkbox]'); return !b || b.checked; });
+  let info = n ? `Showing <b>${lo + 1}–${Math.min(hi, n)}</b> of <b>${n}</b>` : 'No devices match';
+  if (n < all.length) info += ` <span class="muted">(${all.length} in all)</span>`;
+  if (sa && pageAll && n > shown.length && !allSel)
+    info += ` · <a href="#" onclick="selectMatching(); return false">Select all ${n}</a>`;
+  let nav = '';
+  if (last > 1) {
+    nav = `<button type="button" class="small" onclick="goPage(${page - 1})" ${page === 1 ? 'disabled' : ''} aria-label="Previous page">‹ Prev</button>`;
+    for (const p of pageList(page, last))
+      nav += p === null ? '<span class="muted">…</span>'
+        : `<button type="button" class="small${p === page ? ' cur' : ''}" onclick="goPage(${p})" ${p === page ? 'aria-current="page"' : ''}>${p}</button>`;
+    nav += `<button type="button" class="small" onclick="goPage(${page + 1})" ${page === last ? 'disabled' : ''} aria-label="Next page">Next ›</button>`;
+  }
+  const opts = PAGE_SIZES.map(s => `<option value="${s}" ${s === pageSize ? 'selected' : ''}>${s || 'All'}</option>`).join('');
+  const html = `<span class="pg-info">${info}</span><span class="pg-nav">${nav}</span>`
+    + `<label class="pg-size">Per page <select onchange="setPageSize(this.value)">${opts}</select></label>`;
+  for (const id of ['pagertop', 'pagerbot']) document.getElementById(id).innerHTML = html;
+  document.getElementById('pagertop').hidden = last === 1;
+}
+function goPage(p) {
+  page = p; paginate();
+  const top = document.getElementById('nodes').getBoundingClientRect().top;
+  if (top < 0) document.getElementById('filter').scrollIntoView({block: 'start'});
+}
+function setPageSize(v) { pageSize = Number(v); localStorage.setItem('devPageSize', pageSize); page = 1; paginate(); }
+function selectMatching() {
+  for (const tr of matching()) { const b = tr.querySelector('input[type=checkbox]'); if (b) b.checked = true; }
+  countSel();
 }
 function boxes() { return document.querySelectorAll('#nodes tbody input[type=checkbox]'); }
 function selectedNames() { return Array.from(boxes()).filter(b => b.checked).map(b => b.value); }
@@ -201,8 +257,10 @@ function toggleAll(box) {
 function clearSel() { for (const b of boxes()) b.checked = false; const a = document.getElementById('selall'); if (a) a.checked = false; countSel(); }
 function countSel() {
   const n = selectedNames().length, bar = document.getElementById('selbar');
+  paginate();
   if (!bar) return;
-  document.getElementById('selcount').textContent = n + ' selected';
+  const away = Array.from(boxes()).filter(b => b.checked && b.closest('tr').style.display === 'none').length;
+  document.getElementById('selcount').textContent = n + ' selected' + (away ? ` (${away} not shown)` : '');
   bar.hidden = n === 0;
 }
 function runOnSelected() {
@@ -225,7 +283,7 @@ function renderStats() {
   document.getElementById('stats').innerHTML = h + `<button class="stat" onclick="setStatus('')"><b>${total}</b><span>all</span></button>`;
 }
 function saveView() {
-  sessionStorage.setItem('devView', JSON.stringify({f: document.getElementById('filter').value, s: statusFilter, sel: selectedNames()}));
+  sessionStorage.setItem('devView', JSON.stringify({f: document.getElementById('filter').value, s: statusFilter, sel: selectedNames(), p: page}));
 }
 async function refresh() {
   const el = document.getElementById('updated');
@@ -244,7 +302,7 @@ async function refresh() {
     tr.querySelector('.end').textContent = n.end || '';
     tr.querySelector('.tm').textContent = n.time === '' ? '' : Number(n.time).toFixed(1);
   }
-  renderStats(); applyFilter(); applySort();
+  renderStats(); applyFilter(true); applySort();
   el.textContent = 'Updated ' + new Date().toLocaleTimeString();
   el.classList.remove('flash-upd'); void el.offsetWidth; el.classList.add('flash-upd');
 }
@@ -276,6 +334,7 @@ function applySort() {
     return c ? c * sortDir : a.dataset.i - b.dataset.i;
   });
   for (const tr of rows) tbody.appendChild(tr);
+  paginate();
   const sel = document.getElementById('sortsel'), dir = document.getElementById('sortdir');
   if (sel) {
     sel.value = sortKey || '';
@@ -290,12 +349,13 @@ function applySort() {
   });
 }
 function saveSort() { localStorage.setItem('devSort', JSON.stringify({k: sortKey, d: sortDir})); applySort(); }
-function pickSort(k) { sortKey = k || null; sortDir = 1; saveSort(); }
-function flipSort() { if (sortKey) { sortDir = -sortDir; saveSort(); } }
+function pickSort(k) { sortKey = k || null; sortDir = 1; page = 1; saveSort(); }
+function flipSort() { if (sortKey) { sortDir = -sortDir; page = 1; saveSort(); } }
 function clickSort(k) {
   if (sortKey !== k) { sortKey = k; sortDir = 1; }
   else if (sortDir > 0) sortDir = -1;
   else sortKey = null;
+  page = 1;
   localStorage.setItem('devSort', JSON.stringify({k: sortKey, d: sortDir}));
   applySort();
 }
@@ -484,7 +544,7 @@ document.addEventListener('DOMContentLoaded', () => {
     sessionStorage.removeItem('devView');
     document.getElementById('filter').value = v.f; statusFilter = v.s;
     for (const b of boxes()) b.checked = v.sel.includes(b.value);
-    applyFilter();
+    applyFilter(); page = v.p || 1;
   }
   countSel();
   document.querySelectorAll('#nodes th[data-sort]').forEach(th => {
